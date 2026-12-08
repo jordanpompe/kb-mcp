@@ -5,12 +5,13 @@ search -> {"results": [{id, title, url, ...}]}, fetch -> {id, title, text, url, 
 Claude uses the same tools, plus `recent` and `status`.
 """
 
+import base64
 import logging
 from typing import Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import Icon, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from .config import Settings
@@ -86,9 +87,31 @@ def _after(value: str | None) -> str | None:
     return iso(dt)
 
 
+ICON_TYPES = {".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".jpg": "image/jpeg",
+              ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+
+def _icon(settings: Settings) -> tuple[bytes, str] | None:
+    path = settings.icon_file
+    if path is None:
+        return None
+    mime = ICON_TYPES.get(path.suffix.lower())
+    if mime is None or not path.is_file():
+        raise ValueError(f"KB_ICON_FILE must be an existing {', '.join(ICON_TYPES)} file: {path}")
+    return path.read_bytes(), mime
+
+
 def create_server(settings: Settings, store: Store | None = None, auth=None, middleware=None) -> FastMCP:
     store = store or Store(settings.db_path)
-    mcp = FastMCP(name="kb", instructions=INSTRUCTIONS, auth=auth, middleware=middleware or [])
+    icon = _icon(settings)
+    icons = None
+    if icon:
+        data, mime = icon
+        # a link when the server has a public address, else the image inline
+        src = (f"{settings.base_url}/icon" if settings.base_url
+               else f"data:{mime};base64,{base64.b64encode(data).decode()}")
+        icons = [Icon(src=src, mime_type=mime)]
+    mcp = FastMCP(name="kb", instructions=INSTRUCTIONS, auth=auth, middleware=middleware or [], icons=icons)
 
     @mcp.tool(annotations=READ_ONLY)
     def search(
@@ -134,5 +157,14 @@ def create_server(settings: Settings, store: Store | None = None, auth=None, mid
         from starlette.responses import JSONResponse
 
         return JSONResponse({"ok": True})
+
+    if icon:
+        async def icon_route(request):  # noqa: ARG001 - public on purpose: just the logo
+            from starlette.responses import Response
+
+            return Response(icon[0], media_type=icon[1], headers={"Cache-Control": "public, max-age=86400"})
+
+        for path in ("/icon", "/icon.png", "/favicon.ico"):
+            mcp.custom_route(path, methods=["GET"])(icon_route)
 
     return mcp

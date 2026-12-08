@@ -140,6 +140,12 @@ kb-mcp only asks GitHub for `read:user`: it needs your user id, nothing else. Si
 `claude.ai`, `claude.com`, `chatgpt.com` and localhost (for the MCP Inspector); set
 `KB_ALLOWED_REDIRECT_URIS` to change that list.
 
+### Optional: your logo
+
+Set `KB_ICON_FILE` to a PNG, SVG or ICO file. The server advertises it as its icon (apps that read MCP
+server icons show it) and serves it at `/icon` and `/favicon.ico`. ChatGPT's "Add custom MCP server" form
+also takes its own icon: a PNG of 10 KB at most, about 256 × 256.
+
 ### 2a. From your laptop, through Cloudflare Tunnel
 
 Good for trying it, or if your data lives on your laptop (Claude Code sessions do).

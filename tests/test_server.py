@@ -50,3 +50,20 @@ async def test_recent_and_status(mcp):
         status = (await client.call_tool("status", {})).structured_content
     assert recent[0]["id"] == "files:ops/team-handbook.md" or recent[0]["date"] >= recent[1]["date"]
     assert status["sources"]["files"]["items"] == 8
+
+
+async def test_icon_is_advertised_and_served(settings, store, tmp_path):
+    from starlette.testclient import TestClient
+
+    from kb_mcp.store import Store
+
+    png = tmp_path / "logo.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    settings.icon_file = png
+    mcp = create_server(settings, store)
+    async with Client(mcp) as client:
+        icons = client.server_info.icons
+    assert icons and icons[0].src.startswith("data:image/png;base64,")
+    with TestClient(mcp.http_app(path="/mcp")) as http:
+        r = http.get("/favicon.ico")
+    assert r.status_code == 200 and r.content == png.read_bytes() and r.headers["content-type"] == "image/png"

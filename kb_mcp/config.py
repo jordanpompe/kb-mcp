@@ -32,6 +32,7 @@ class Settings:
     data_dir: Path
     files_dir: Path | None = None
     files_base_url: str | None = None
+    icon_file: Path | None = None       # PNG, SVG or ICO shown as the server's icon in the apps
     # public URL of the server, e.g. https://kb.example.com (needed for sign-in)
     base_url: str | None = None
     github_client_id: str | None = None
@@ -76,6 +77,7 @@ class Settings:
             data_dir=Path(get("KB_DATA_DIR", "./data")).expanduser(),
             files_dir=Path(files_dir).expanduser() if files_dir else None,
             files_base_url=get("KB_FILES_BASE_URL"),
+            icon_file=Path(get("KB_ICON_FILE")).expanduser() if get("KB_ICON_FILE") else None,
             base_url=(get("KB_BASE_URL") or "").rstrip("/") or None,
             github_client_id=get("GITHUB_CLIENT_ID"),
             github_client_secret=get("GITHUB_CLIENT_SECRET"),
