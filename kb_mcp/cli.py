@@ -1,4 +1,4 @@
-"""kb-mcp ingest | search | status | serve"""
+"""kb-mcp ingest | search | status | serve | keys"""
 
 import argparse
 import json
@@ -28,9 +28,20 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("serve", help="run the MCP server over HTTP")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--no-auth", action="store_true",
+                   help="allow serving without sign-in on a non-local address (never with real data)")
+
+    sub.add_parser("keys", help="print fresh KB_JWT_SIGNING_KEY and KB_STORAGE_ENCRYPTION_KEY for .env")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    if args.cmd == "keys":
+        from .auth import new_keys
+
+        for name, value in new_keys().items():
+            print(f"{name}={value}")
+        return 0
+
     settings = Settings.load()
     store = Store(settings.db_path)
 
@@ -53,11 +64,41 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "serve":
-        from .server import create_server
-
-        create_server(settings, store).run(transport="http", host=args.host, port=args.port, path="/mcp")
-        return 0
+        return serve(settings, store, args.host, args.port, args.no_auth)
     return 2
+
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool) -> int:
+    from urllib.parse import urlparse
+
+    import uvicorn
+
+    from .auth import AuthConfigError, build_auth
+    from .server import create_server
+
+    try:
+        auth, middleware = build_auth(settings)
+    except AuthConfigError as exc:
+        print(f"kb-mcp: {exc}", file=sys.stderr)
+        return 1
+    public = settings.base_url is not None or host not in LOOPBACK
+    if auth is None and public and not no_auth:
+        print("kb-mcp: refusing to serve your data without sign-in on a public address. "
+              "Set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (see README), or pass --no-auth for demo data only.",
+              file=sys.stderr)
+        return 1
+    if auth is None:
+        print(f"kb-mcp: no sign-in, http://{host}:{port}/mcp is open to anyone who can reach it", file=sys.stderr)
+
+    allowed_hosts = [urlparse(settings.base_url).netloc] if settings.base_url else None
+    app = create_server(settings, store, auth=auth, middleware=middleware).http_app(
+        path="/mcp", host_origin_protection=True, allowed_hosts=allowed_hosts,
+    )
+    uvicorn.run(app, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")
+    return 0
 
 
 if __name__ == "__main__":
