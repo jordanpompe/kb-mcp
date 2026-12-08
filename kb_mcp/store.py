@@ -160,14 +160,16 @@ class Store:
 
     @staticmethod
     def put_item(conn: sqlite3.Connection, source: str, source_id: str, *, ts: str, title: str,
-                 text: str, metadata: dict | None = None) -> None:
+                 text: str, metadata: dict | None = None, head: str | None = None) -> None:
         """Replace an item: its old rows go, the new item row (+ chunks when long) come in.
+        head: what the item row of a long item holds (default: the start of the text).
         Secrets are masked here, the only write path into the index."""
         title = mask_secrets(title or source_id)
         text = mask_secrets(text or "")
         long_item = len(text) > LONG_CHARS
         meta = dict(metadata or {}, long=int(long_item), chars=len(text), hash=text_hash(text))
-        rows = [("item", ts, title, text[:HEAD_CHARS] if long_item else text, meta)]
+        head = mask_secrets(head)[:HEAD_CHARS * 2] if head else text[:HEAD_CHARS]
+        rows = [("item", ts, title, head if long_item else text, meta)]
         if long_item:
             parts = chunk_text(text)
             for i, part in enumerate(parts, 1):

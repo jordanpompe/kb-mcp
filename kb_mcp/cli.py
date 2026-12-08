@@ -1,4 +1,4 @@
-"""kb-mcp ingest | search | status | serve | keys"""
+"""kb-mcp ingest | search | status | serve | keys | gmail-auth"""
 
 import argparse
 import json
@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-auth", action="store_true",
                    help="allow serving without sign-in on a non-local address (never with real data)")
 
+    sub.add_parser("gmail-auth", help="sign in to Gmail once (opens a browser), read-only")
     sub.add_parser("keys", help="print fresh KB_JWT_SIGNING_KEY and KB_STORAGE_ENCRYPTION_KEY for .env")
 
     args = parser.parse_args(argv)
@@ -45,10 +46,17 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.load()
     store = Store(settings.db_path)
 
+    if args.cmd == "gmail-auth":
+        from .connectors import gmail
+
+        profile = gmail.service(settings, interactive=True).users().getProfile(userId="me").execute()
+        print(f"Gmail signed in ({profile.get('threadsTotal')} threads). Token saved to {settings.gmail_token_path}")
+        return 0
+
     if args.cmd == "ingest":
         results = connectors.run(store, settings, args.sources or None)
         if not results:
-            print("No source configured. Set KB_FILES_DIR (see README).", file=sys.stderr)
+            print("No source configured. Set KB_FILES_DIR, sign in to Gmail, set SLACK_USER_TOKEN or KB_CLAUDE_CODE=1 (see README).", file=sys.stderr)
             return 1
         for name, n in results.items():
             print(f"{name}: {n}" + (" items written" if isinstance(n, int) else ""))

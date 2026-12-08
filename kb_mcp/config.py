@@ -35,9 +35,19 @@ class Settings:
     jwt_signing_key: str | None = None
     storage_encryption_key: str | None = None
     slack_token: str | None = None
-    slack_workspace_url: str | None = None
-    gmail_exclude: str = "-in:spam -in:trash -category:promotions -category:social"
+    gmail_exclude: str = "-in:spam -in:trash -in:chats -category:promotions -category:social"
     claude_projects_dir: Path = Path("~/.claude/projects").expanduser()
+    claude_code_enabled: bool = False   # opt-in: sessions hold a lot of private context
+    slack_first_run_days: int = 180
+    gmail_first_run_days: int = 365
+
+    @property
+    def gmail_token_path(self) -> Path:
+        return self.data_dir / "gmail_token.json"
+
+    @property
+    def google_credentials_path(self) -> Path:
+        return self.data_dir / "google_credentials.json"
 
     @property
     def db_path(self) -> Path:
@@ -67,10 +77,12 @@ class Settings:
             jwt_signing_key=get("KB_JWT_SIGNING_KEY"),
             storage_encryption_key=get("KB_STORAGE_ENCRYPTION_KEY"),
             slack_token=get("SLACK_USER_TOKEN"),
-            slack_workspace_url=(get("SLACK_WORKSPACE_URL") or "").rstrip("/") or None,
         )
         if get("GMAIL_EXCLUDE") is not None:
             settings.gmail_exclude = get("GMAIL_EXCLUDE") or ""
+        settings.claude_code_enabled = (get("KB_CLAUDE_CODE") or "").lower() in ("1", "true", "yes", "on")
+        settings.slack_first_run_days = int(get("KB_SLACK_FIRST_RUN_DAYS", "180"))
+        settings.gmail_first_run_days = int(get("KB_GMAIL_FIRST_RUN_DAYS", "365"))
         if get("CLAUDE_PROJECTS_DIR"):
             settings.claude_projects_dir = Path(get("CLAUDE_PROJECTS_DIR")).expanduser()
         return settings

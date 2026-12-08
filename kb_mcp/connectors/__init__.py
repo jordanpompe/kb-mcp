@@ -8,6 +8,9 @@ from ..store import Store, now_iso
 
 SOURCES = {
     "files": "files",
+    "gmail": "gmail",
+    "slack": "slack",
+    "claude-code": "claude_code",
 }
 
 log = logging.getLogger(__name__)
@@ -18,7 +21,13 @@ def configured(settings: Settings) -> list[str]:
     names = []
     if settings.files_dir:
         names.append("files")
-    return [n for n in names if n in SOURCES]
+    if settings.gmail_token_path.exists():
+        names.append("gmail")
+    if settings.slack_token:
+        names.append("slack")
+    if settings.claude_code_enabled:
+        names.append("claude-code")
+    return names
 
 
 def run(store: Store, settings: Settings, names: list[str] | None = None) -> dict[str, int | str]:
