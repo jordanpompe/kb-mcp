@@ -98,7 +98,7 @@ def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool,
     public = settings.base_url is not None or host not in LOOPBACK
     if auth is None and public and not no_auth:
         print("kb-mcp: refusing to serve your data without sign-in on a public address. "
-              "Set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET (see README), or pass --no-auth for demo data only.",
+              "Set up sign-in with GitHub, Google or Microsoft (see README), or pass --no-auth for demo data only.",
               file=sys.stderr)
         return 1
     if auth is None:

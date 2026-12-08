@@ -1,6 +1,8 @@
-"""A local folder of notes and documents (Markdown, text, HTML, CSV, JSON...).
+"""A local folder of notes and documents (Markdown, text, HTML, CSV, JSON, PDF, Word...).
 
-Each file is one item. A Markdown file can start with front matter to set its title, date and link:
+Each file is one item. PDFs and Word files are read as plain text (a scanned PDF with no text
+layer has nothing to read and is skipped). A Markdown file can start with front matter to set
+its title, date and link:
 
     ---
     title: Q3 pricing decision
@@ -23,7 +25,9 @@ from ..store import Store, iso, parse_iso
 NAME = "files"
 TEXT_EXTENSIONS = {".md", ".markdown", ".txt", ".rst", ".org", ".csv", ".tsv", ".json", ".yaml", ".yml",
                    ".html", ".htm", ".eml"}
+DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 HEADING = re.compile(r"^#\s+(.+)$", re.M)
 
@@ -78,11 +82,58 @@ def parse_front_matter(raw: str) -> tuple[dict[str, str], str]:
     return meta, raw[m.end():]
 
 
+def pdf_to_text(path: Path) -> tuple[str, str]:
+    """(title, text) of a PDF, with a [Page N] line before each page so answers can cite pages."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(path)
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise ValueError("password-protected")
+    pages = []
+    for n, page in enumerate(reader.pages, 1):
+        try:
+            text = (page.extract_text() or "").strip()
+        except Exception as e:  # one broken page shouldn't lose the rest of the document
+            log.warning("files: %s page %d unreadable (%s)", path.name, n, type(e).__name__)
+            continue
+        if text:
+            pages.append(f"[Page {n}]\n{text}")
+    title = str((reader.metadata or {}).get("/Title") or "").strip()
+    return title, "\n\n".join(pages)
+
+
+def docx_to_text(path: Path) -> tuple[str, str]:
+    """(title, text) of a Word file: paragraphs in order, then each table row as tab-separated cells."""
+    from docx import Document
+
+    doc = Document(str(path))
+    lines, title = [], (doc.core_properties.title or "").strip()
+    for p in doc.paragraphs:
+        text = p.text.strip()
+        if not text:
+            continue
+        style = (p.style.name if p.style is not None else "").lower()
+        if not title and (style == "title" or style.startswith("heading")):
+            title = text
+        lines.append(text)
+    for table in doc.tables:
+        for row in table.rows:
+            cells = [c.text.strip() for c in row.cells]
+            if any(cells):
+                lines.append("\t".join(cells))
+    return title, "\n\n".join(lines)
+
+
 def read_file(path: Path, rel: str, settings: Settings) -> dict:
-    raw = path.read_text(encoding="utf-8", errors="replace")
-    meta, body = parse_front_matter(raw)
-    title = meta.get("title", "")
-    if path.suffix.lower() in (".html", ".htm"):
+    suffix = path.suffix.lower()
+    if suffix in DOCUMENT_EXTENSIONS:
+        title, body = (pdf_to_text if suffix == ".pdf" else docx_to_text)(path)
+        meta = {}
+    else:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        meta, body = parse_front_matter(raw)
+        title = meta.get("title", "")
+    if suffix in (".html", ".htm"):
         html_title, body = html_to_text(body)
         title = title or html_title
     if not title:
@@ -98,9 +149,14 @@ def read_file(path: Path, rel: str, settings: Settings) -> dict:
 def _walk(root: Path):
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
-        if any(part.startswith(".") for part in rel.parts):
+        # hidden files, and the ~$name.docx lock files Word leaves while a document is open
+        if any(part.startswith(".") for part in rel.parts) or path.name.startswith("~$"):
             continue
-        if path.is_file() and path.suffix.lower() in TEXT_EXTENSIONS and path.stat().st_size <= MAX_BYTES:
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        limit = MAX_BYTES if suffix in TEXT_EXTENSIONS else MAX_DOCUMENT_BYTES if suffix in DOCUMENT_EXTENSIONS else None
+        if limit is not None and path.stat().st_size <= limit:
             yield path, rel.as_posix()
 
 
@@ -117,12 +173,20 @@ def ingest(store: Store, settings: Settings) -> int:
         seen = set()
         for path, rel in _walk(root):
             seen.add(rel)
-            # the link is part of the item: a new KB_FILES_BASE_URL rewrites every file once
-            file_hash = hashlib.sha1(path.read_bytes() + (settings.files_base_url or "").encode()).hexdigest()
-            if known.get(rel) == file_hash:
+            try:
+                # the link is part of the item: a new KB_FILES_BASE_URL rewrites every file once
+                file_hash = hashlib.sha1(path.read_bytes() + (settings.files_base_url or "").encode()).hexdigest()
+                if known.get(rel) == file_hash:
+                    continue
+                doc = read_file(path, rel, settings)
+            except Exception as e:  # damaged, password-protected or unreadable: skip it, don't stop the run
+                log.warning("files: skipped %s (%s: %s)", rel, type(e).__name__, e)
+                # and drop what was indexed before: a file locked on purpose must stop being searchable
+                store.delete_item(conn, NAME, rel)
                 continue
-            doc = read_file(path, rel, settings)
             if not doc["text"]:
+                if path.suffix.lower() == ".pdf":
+                    log.info("files: %s has no text layer (scanned?), skipped", rel)
                 store.delete_item(conn, NAME, rel)
                 continue
             store.put_item(conn, NAME, rel, ts=doc["ts"], title=doc["title"], text=doc["text"],

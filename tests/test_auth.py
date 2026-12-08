@@ -34,7 +34,7 @@ def test_allowlist_by_numeric_id_survives_a_rename():
 
 def github_settings(tmp_path, **overrides):
     values = dict(data_dir=tmp_path, github_client_id="id", github_client_secret="secret",
-                  base_url="https://kb.example.com", allowed_github_users=["alice"], **new_keys_lower())
+                  base_url="https://kb.example.com", allowed_users=["alice"], auth_provider="github", **new_keys_lower())
     values.update(overrides)
     return Settings(**values)
 
@@ -48,9 +48,10 @@ def test_sign_in_is_off_without_github_app(tmp_path):
     assert build_auth(Settings(data_dir=tmp_path)) == (None, [])
 
 
-@pytest.mark.parametrize("missing", ["allowed_github_users", "base_url", "jwt_signing_key", "storage_encryption_key"])
+@pytest.mark.parametrize("missing", ["allowed_users", "base_url", "jwt_signing_key", "storage_encryption_key",
+                                     "github_client_secret"])
 def test_sign_in_refuses_half_configured(tmp_path, missing):
-    empty = [] if missing == "allowed_github_users" else None
+    empty = [] if missing == "allowed_users" else None
     with pytest.raises(AuthConfigError):
         build_auth(github_settings(tmp_path, **{missing: empty}))
 
@@ -82,3 +83,114 @@ async def test_only_listed_users_reach_the_tools_over_http(settings, store):
         with pytest.raises(Exception):
             async with Client(StreamableHttpTransport(url, auth="wrong-token")) as nobody:
                 await nobody.list_tools()
+
+
+# --- Google and Microsoft sign-in
+
+TENANT = "0e1f2a3b-4c5d-6e7f-8091-a2b3c4d5e6f7"
+
+
+def claims_ctx(claims):
+    return SimpleNamespace(token=SimpleNamespace(claims=claims), component=None)
+
+
+def google(email, verified=True, hd=None, sub="g-1"):
+    return claims_ctx({"sub": sub, "email": email, "email_verified": verified,
+                       "google_user_data": {"hd": hd} if hd else {}})
+
+
+def microsoft(username, tid=TENANT, oid="m-1", **extra):
+    return claims_ctx({"oid": oid, "tid": tid, "preferred_username": username, **extra})
+
+
+def test_google_allows_listed_verified_emails():
+    check = allowlist_check(["Priya@example.com"], provider="google")
+    assert check(google("priya@example.com"))
+    assert check(google("PRIYA@example.com", verified="true"))      # tokeninfo sends a string
+    assert not check(google("priya@example.com", verified=False))
+    assert not check(google("tom@example.com"))
+
+
+def test_google_domain_needs_the_company_workspace():
+    check = allowlist_check([], ["example.com"], provider="google")
+    assert check(google("tom@example.com", hd="example.com"))
+    # a personal Google account created with a company address is not the company's Workspace
+    assert not check(google("tom@example.com", hd=None))
+    assert not check(google("tom@example.com", hd="other.com"))
+    assert not check(google("mallory@other.com", hd="other.com"))
+    assert not check(google("tom@example.com", verified=False, hd="example.com"))
+
+
+def test_microsoft_is_locked_to_one_tenant():
+    check = allowlist_check(["ops@example.com"], ["example.com"], provider="microsoft", tenant_id=TENANT)
+    assert check(microsoft("anna@example.com"))
+    assert check(microsoft("OPS@example.com"))
+    assert not check(microsoft("anna@other.com"))
+    assert not check(microsoft("ops@example.com", tid="ffffffff-0000-0000-0000-000000000000"))
+    assert not check(microsoft("ops@example.com", tid=None))
+
+
+def test_microsoft_guests_and_the_email_claim_dont_count():
+    check = allowlist_check(["ceo@example.com"], ["example.com", "example.onmicrosoft.com"],
+                            provider="microsoft", tenant_id=TENANT)
+    # a guest from a partner organization carries our tid; its admin can set any email on it
+    assert not check(microsoft("mallory@partner.com", email="ceo@example.com"))
+    assert not check(claims_ctx({"oid": "g", "tid": TENANT, "upn": "mallory_partner.com#EXT#@example.onmicrosoft.com"}))
+    assert not check(microsoft("anna@example.com", acct=1))
+    # even with a username in an allowed domain, a guest (#EXT#) stays out
+    assert not check(microsoft("anna@example.com", upn="anna_example.com#EXT#@example.onmicrosoft.com"))
+
+
+def test_github_ignores_emails_and_domains():
+    check = allowlist_check(["alice"], ["example.com"], provider="github")
+    assert not check(claims_ctx({"login": "mallory", "sub": "9", "email": "mallory@example.com"}))
+
+
+def test_settings_pick_the_provider_and_read_the_old_allowlist_name(tmp_path):
+    s = Settings.load(env={"GOOGLE_CLIENT_ID": "g", "GOOGLE_CLIENT_SECRET": "s",
+                           "KB_ALLOWED_DOMAINS": "@Example.com, other.org, @"}, dotenv=tmp_path / "none")
+    assert s.auth_provider == "google" and s.allowed_domains == ["example.com", "other.org"]
+    # a stray client id from another tool doesn't turn sign-in on
+    assert Settings.load(env={"GOOGLE_CLIENT_ID": "g"}, dotenv=tmp_path / "none").auth_provider is None
+    s = Settings.load(env={"GITHUB_CLIENT_ID": "x", "GITHUB_CLIENT_SECRET": "y", "KB_ALLOWED_GITHUB_USERS": "Alice"},
+                      dotenv=tmp_path / "none")
+    assert s.auth_provider == "github" and s.allowed_users == ["alice"]
+    s = Settings.load(env={"KB_AUTH_PROVIDER": "Microsoft"}, dotenv=tmp_path / "none")
+    assert s.auth_provider == "microsoft"
+    assert Settings.load(env={}, dotenv=tmp_path / "none").auth_provider is None
+
+
+def provider_settings(tmp_path, provider, **overrides):
+    values = dict(data_dir=tmp_path, auth_provider=provider, base_url="https://kb.example.com",
+                  allowed_domains=["example.com"], **new_keys_lower())
+    values.update({f"{provider}_client_id": "id", f"{provider}_client_secret": "secret"})
+    if provider == "microsoft":
+        values["microsoft_tenant_id"] = TENANT
+    values.update(overrides)
+    return Settings(**values)
+
+
+@pytest.mark.parametrize("provider, cls", [("google", "GoogleProvider"), ("microsoft", "AzureProvider")])
+def test_sign_in_builds_google_and_microsoft_providers(tmp_path, provider, cls):
+    overrides = {"microsoft_tenant_id": TENANT.upper()} if provider == "microsoft" else {}
+    auth, middleware = build_auth(provider_settings(tmp_path, provider, **overrides))
+    if provider == "microsoft":
+        assert TENANT in auth._upstream_authorization_endpoint      # sent lower-case, like Entra's issuer
+    assert type(auth).__name__ == cls and len(middleware) == 1
+
+
+@pytest.mark.parametrize("provider, overrides", [
+    ("microsoft", {"microsoft_tenant_id": "organizations"}),
+    ("microsoft", {"microsoft_tenant_id": "example.onmicrosoft.com"}),
+    ("microsoft", {"microsoft_tenant_id": None}),
+    ("github", {"github_client_id": "id", "github_client_secret": "secret"}),   # domains with GitHub
+    ("google", {"google_client_secret": None}),
+    ("google", {"allowed_domains": []}),
+    ("nope", {}),
+])
+def test_sign_in_refuses_unsafe_or_incomplete_setups(tmp_path, provider, overrides):
+    values = dict(provider_settings(tmp_path, "google").__dict__) if provider == "nope" else None
+    settings = (Settings(**{**values, "auth_provider": "nope"}) if values
+                else provider_settings(tmp_path, provider, **overrides))
+    with pytest.raises(AuthConfigError):
+        build_auth(settings)

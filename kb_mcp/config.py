@@ -35,9 +35,20 @@ class Settings:
     icon_file: Path | None = None       # PNG, SVG or ICO shown as the server's icon in the apps
     # public URL of the server, e.g. https://kb.example.com (needed for sign-in)
     base_url: str | None = None
+    # sign-in: "github", "google" or "microsoft" (picked from whichever client id is set if not given)
+    auth_provider: str | None = None
     github_client_id: str | None = None
     github_client_secret: str | None = None
-    allowed_github_users: list[str] = field(default_factory=list)
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: str | None = None
+    microsoft_tenant_id: str | None = None
+    microsoft_api_scope: str = "read"   # the scope defined under "Expose an API" in the Entra app
+    # who may sign in: GitHub user ids or usernames, or email addresses (Google, Microsoft)
+    allowed_users: list[str] = field(default_factory=list)
+    # whole email domains (Google Workspace, Microsoft 365), e.g. example.com
+    allowed_domains: list[str] = field(default_factory=list)
     allowed_redirect_uris: list[str] = field(default_factory=list)
     jwt_signing_key: str | None = None
     storage_encryption_key: str | None = None
@@ -62,7 +73,7 @@ class Settings:
 
     @property
     def auth_enabled(self) -> bool:
-        return bool(self.github_client_id and self.github_client_secret)
+        return self.auth_provider is not None
 
     @classmethod
     def load(cls, env: dict[str, str] | None = None, dotenv: Path | None = None) -> "Settings":
@@ -81,12 +92,25 @@ class Settings:
             base_url=(get("KB_BASE_URL") or "").rstrip("/") or None,
             github_client_id=get("GITHUB_CLIENT_ID"),
             github_client_secret=get("GITHUB_CLIENT_SECRET"),
-            allowed_github_users=[u.lower() for u in _split(get("KB_ALLOWED_GITHUB_USERS"))],
+            google_client_id=get("GOOGLE_CLIENT_ID"),
+            google_client_secret=get("GOOGLE_CLIENT_SECRET"),
+            microsoft_client_id=get("MICROSOFT_CLIENT_ID"),
+            microsoft_client_secret=get("MICROSOFT_CLIENT_SECRET"),
+            microsoft_tenant_id=get("MICROSOFT_TENANT_ID"),
+            microsoft_api_scope=get("MICROSOFT_API_SCOPE", "read"),
+            # KB_ALLOWED_GITHUB_USERS is the older name of KB_ALLOWED_USERS
+            allowed_users=[u.lower() for u in _split(get("KB_ALLOWED_USERS")) + _split(get("KB_ALLOWED_GITHUB_USERS"))],
+            allowed_domains=[d for d in (d.lower().lstrip("@") for d in _split(get("KB_ALLOWED_DOMAINS"))) if d],
             allowed_redirect_uris=_split(get("KB_ALLOWED_REDIRECT_URIS")),
             jwt_signing_key=get("KB_JWT_SIGNING_KEY"),
             storage_encryption_key=get("KB_STORAGE_ENCRYPTION_KEY"),
             slack_token=get("SLACK_USER_TOKEN"),
         )
+        # Picked from a full client id + secret pair, so a stray GOOGLE_CLIENT_ID in the shell for another
+        # tool doesn't turn sign-in on. Set KB_AUTH_PROVIDER to be explicit.
+        settings.auth_provider = (get("KB_AUTH_PROVIDER") or "").lower() or next(
+            (name for name in ("github", "google", "microsoft")
+             if getattr(settings, f"{name}_client_id") and getattr(settings, f"{name}_client_secret")), None)
         if get("GMAIL_EXCLUDE") is not None:
             settings.gmail_exclude = get("GMAIL_EXCLUDE") or ""
         settings.claude_code_enabled = (get("KB_CLAUDE_CODE") or "").lower() in ("1", "true", "yes", "on")

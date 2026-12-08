@@ -5,14 +5,15 @@ cite the original.
 
 kb-mcp indexes your sources into one local SQLite file and serves it as a remote
 [MCP](https://modelcontextprotocol.io) server. You add it once as a custom connector in the Claude app or
-in ChatGPT, sign in with GitHub, and ask things like *"why did we change oat milk supplier?"* or *"what did
-we promise the client about the delivery date?"*.
+in ChatGPT, sign in with GitHub, Google or Microsoft, and ask things like *"why did we change oat milk
+supplier?"* or *"what did we promise the client about the delivery date?"*.
 
 - **Read-only.** Four tools, all marked read-only: `search`, `fetch`, `recent`, `status`. Nothing can be
   sent, changed or deleted through it.
 - **Your index stays on your server.** It runs on your laptop (through a tunnel) or on your own small
   cloud machine. Only what the assistant searches for and opens goes to Claude or ChatGPT.
-- **Sign in with GitHub, allowlist of usernames.** Signed-in users who aren't on the list see no tools.
+- **Sign in with GitHub, Google or Microsoft, plus an allowlist.** List people, or a whole company email
+  domain (Google Workspace or Microsoft 365). Signed-in users who aren't on the list see no tools.
 - **Secrets are masked before indexing.** Common API key, token and password formats are replaced with
   `[MASKED]`, and emails that look like password resets or login codes are skipped. Pattern matching
   catches the usual formats, not every possible one.
@@ -30,7 +31,7 @@ flowchart LR
   end
   F & G & S & C -->|kb-mcp ingest| DB[(SQLite + FTS5<br/>secrets masked)]
   DB --> MCP[kb-mcp serve<br/>/mcp, read-only tools]
-  MCP <-->|OAuth: Sign in with GitHub<br/>+ allowlist| GH[GitHub]
+  MCP <-->|OAuth + allowlist| ID[GitHub, Google<br/>or Microsoft]
   Claude[Claude app] -->|custom connector| MCP
   ChatGPT[ChatGPT] -->|custom connector| MCP
 ```
@@ -80,9 +81,13 @@ Every source is optional. `kb-mcp ingest` runs all configured sources, or name t
 
 ### A folder of notes
 
-Set `KB_FILES_DIR`. Markdown, text, HTML, CSV, JSON and YAML files are indexed, one item per file. Hidden
-files and files over 5 MB are skipped, and deleted files leave the index on the next run. A Markdown
-file can set its title, date and link in front matter:
+Set `KB_FILES_DIR`. Markdown, text, HTML, CSV, JSON and YAML files, PDFs and Word files (`.docx`) are
+indexed, one item per file. PDFs keep a `[Page N]` marker before each page so answers can point to the
+page. Hidden files, text files over 5 MB and documents over 50 MB are skipped, and deleted files leave the
+index on the next run. A scanned PDF with no text layer has nothing to read and is skipped, and so are
+password-protected or damaged files (the log says which; a file that becomes unreadable also leaves
+the index). A Markdown file can set its title, date and link
+in front matter:
 
 ```markdown
 ---
@@ -125,20 +130,54 @@ Claude's answers, the tool calls and short tool results. Claude Code deletes ses
 
 The apps need a public HTTPS URL, and kb-mcp refuses to serve a public address without sign-in.
 
-### 1. Sign in with GitHub
+### 1. Sign-in
 
-1. Create a GitHub OAuth app at **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
-   Homepage URL: your public URL. **Authorization callback URL: `<your public URL>/auth/callback`**.
-2. In `.env` (or your host's secrets) set `KB_BASE_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
-   `KB_ALLOWED_GITHUB_USERS`, and the two keys printed by `kb-mcp keys`.
-   `KB_ALLOWED_GITHUB_USERS` takes GitHub user ids or usernames, comma-separated. Prefer ids: a username
-   someone gives up can be registered by someone else, an id can't. Get yours with
-   `gh api users/<username> --jq .id` or `https://api.github.com/users/<username>`.
+Pick one provider. For all three, set `KB_BASE_URL` (your public URL), the two keys printed by
+`kb-mcp keys`, and who may sign in:
 
-The Claude and ChatGPT apps register themselves with the server, then send you to GitHub to sign in.
-kb-mcp only asks GitHub for `read:user`: it needs your user id, nothing else. Sign-in only returns to
+- `KB_ALLOWED_USERS`: comma-separated. GitHub user ids or usernames, or email addresses for Google and
+  Microsoft.
+- `KB_ALLOWED_DOMAINS`: whole company email domains, e.g. `example.com`, for Google and Microsoft.
+
+Every provider uses the callback URL **`<your public URL>/auth/callback`**. The Claude and ChatGPT apps
+register themselves with the server, then send you to the provider to sign in. Sign-in only returns to
 `claude.ai`, `claude.com`, `chatgpt.com` and localhost (for the MCP Inspector); set
 `KB_ALLOWED_REDIRECT_URIS` to change that list.
+
+**GitHub** (developers, personal use)
+
+1. **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App.** Homepage URL: your public URL.
+   Authorization callback URL: as above.
+2. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `KB_ALLOWED_USERS`. Prefer user ids to usernames: a
+   username someone gives up can be registered by someone else, an id can't. Get yours with
+   `gh api users/<username> --jq .id`. kb-mcp only asks GitHub for `read:user`. GitHub emails aren't
+   verified, so `KB_ALLOWED_DOMAINS` doesn't work with GitHub.
+
+**Google** (teams on Google Workspace)
+
+1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials): **Create credentials →
+   OAuth client ID → Web application**, with the callback URL above as an authorized redirect URI. On the
+   OAuth consent screen, choose **Internal** if you only want people from your Workspace.
+2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `KB_ALLOWED_DOMAINS` and/or `KB_ALLOWED_USERS`.
+
+kb-mcp asks Google for `openid email` only. A domain counts only for accounts of that domain's Google
+Workspace: a personal Google account created with a company address doesn't get in through the domain.
+Listed email addresses must be verified by Google.
+
+**Microsoft** (teams on Microsoft 365 / Entra ID)
+
+1. **Entra admin center → App registrations → New registration.** Accounts in this organizational
+   directory only; redirect URI (Web): the callback URL above.
+2. **Certificates & secrets → New client secret.**
+3. **Expose an API →** set the Application ID URI (the default `api://<client id>` is fine) and add a scope
+   named `read`. In **Manifest**, set `requestedAccessTokenVersion` to `2`.
+4. Set `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` (the Directory (tenant) ID,
+   a GUID), and `KB_ALLOWED_DOMAINS` and/or `KB_ALLOWED_USERS`.
+
+Sign-in is locked to that one organization: kb-mcp refuses `common` or `organizations` as the tenant. If
+you named your scope something other than `read`, set `MICROSOFT_API_SCOPE`.
+
+Set `KB_AUTH_PROVIDER` (`github`, `google` or `microsoft`) only if you have client ids for more than one.
 
 ### Optional: your logo
 
@@ -155,7 +194,7 @@ brew install cloudflared
 cloudflared tunnel --url http://localhost:8000   # prints https://<random>.trycloudflare.com
 ```
 
-Set `KB_BASE_URL` to that address, use `<address>/auth/callback` in the GitHub app, then run
+Set `KB_BASE_URL` to that address, use `<address>/auth/callback` in your sign-in app, then run
 `kb-mcp serve`. A quick tunnel gets a new address each time it starts; for a stable one, create a
 [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) on your own
 domain.
@@ -172,7 +211,7 @@ token) is in `/data`: mount a volume there.
 fly launch --copy-config --no-deploy        # pick an app name, then set it in fly.toml
 fly volumes create kb_data --size 1
 fly secrets set KB_BASE_URL=https://<app>.fly.dev GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... \
-  KB_ALLOWED_GITHUB_USERS=<you> KB_JWT_SIGNING_KEY=... KB_STORAGE_ENCRYPTION_KEY=...
+  KB_ALLOWED_USERS=<you> KB_JWT_SIGNING_KEY=... KB_STORAGE_ENCRYPTION_KEY=...
 fly deploy
 ```
 
@@ -189,11 +228,10 @@ on Railway's `$PORT`.
 ## Connect it
 
 **Claude** (web, desktop or mobile; custom connectors need a plan that has them): **Settings →
-Connectors → Add custom connector**, paste `<your public URL>/mcp`, then **Connect** and sign in with
-GitHub. In a chat, turn the connector on from the tools menu and ask a question.
+Connectors → Add custom connector**, paste `<your public URL>/mcp`, then **Connect** and sign in. In a chat, turn the connector on from the tools menu and ask a question.
 
-**ChatGPT**: add a custom MCP server with `<your public URL>/mcp` and OAuth as the authentication, sign in
-with GitHub, then use it in a chat or in deep research. OpenAI moves this setting between plans and
+**ChatGPT**: add a custom MCP server with `<your public URL>/mcp` and OAuth as the authentication, sign in,
+then use it in a chat or in deep research. OpenAI moves this setting between plans and
 releases; see
 [OpenAI's MCP guide](https://developers.openai.com/api/docs/mcp) for where it is on your account.
 
