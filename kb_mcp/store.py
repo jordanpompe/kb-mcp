@@ -2,8 +2,9 @@
 
 One "item" is one thing you'd want cited: a file, an email thread, a Slack channel-day, a Claude Code
 session. Every item has one item row. Long items also get "raw" chunk rows, so a match deep inside a
-long text still finds the item. Search ranks item rows and chunk rows separately, then fuses the two
-lists (reciprocal rank fusion) with a small bonus for recent items.
+long text still finds the item. Search ranks item rows and chunk rows separately, plus the items that
+contain every word of the query, then fuses the three lists (reciprocal rank fusion) with a small bonus
+for recent items.
 """
 
 import hashlib
@@ -62,6 +63,7 @@ RAW_CHUNK = 4000
 
 RRF_K = 20            # low k keeps the gap between rank 1 and rank 3 meaningful in small folders
 RAW_WEIGHT = 0.5
+ALL_WORDS_WEIGHT = 1.0  # items holding every query word: in small folders common words score ~0 in bm25
 RECENCY_DAYS = 180
 RECENCY_WEIGHT = 0.2  # a brand-new item gets a fifth of a rank-1 hit as bonus: tips near-ties toward newer items
 CANDIDATES = 300      # rows pulled from each FTS list before fusion
@@ -109,8 +111,8 @@ def text_hash(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
-def build_match(query: str) -> str:
-    """Free text -> an OR of quoted words for FTS5 (stopwords dropped unless that leaves nothing)."""
+def build_match(query: str, op: str = "OR") -> str:
+    """Free text -> quoted words joined by OR (or AND) for FTS5 (stopwords dropped unless that leaves nothing)."""
     words = [w.strip(".,;:!?()[]{}'\"`") for w in query.split()]
     words = [w for w in words if w]
     kept = [w for w in words if w.lower() not in STOPWORDS] or words
@@ -120,7 +122,7 @@ def build_match(query: str) -> str:
             continue
         seen.add(w.lower())
         terms.append('"' + w.replace('"', '""') + '"')
-    return " OR ".join(terms)
+    return f" {op} ".join(terms)
 
 
 def make_id(source: str, source_id: str) -> str:
@@ -217,6 +219,8 @@ class Store:
         with self.connect() as conn:
             items = _collapse(_ranked(conn, match, False, after, source))
             raw = _collapse(_ranked(conn, match, True, after, source))
+            match_all = build_match(query, "AND")
+            all_words = _collapse(_ranked(conn, match_all, None, after, source)) if match_all != match else {}
 
             now = datetime.now(timezone.utc)
             scored = []
@@ -226,6 +230,8 @@ class Store:
                     score += 1.0 / (RRF_K + items[key][0])
                 if key in raw:
                     score += RAW_WEIGHT / (RRF_K + raw[key][0])
+                if key in all_words:
+                    score += ALL_WORDS_WEIGHT / (RRF_K + all_words[key][0])
                 best = (items.get(key) or raw.get(key))[1]
                 dt = parse_iso(best["ts"])
                 age = max((now - dt).total_seconds() / 86400, 0) if dt else 3650
@@ -291,8 +297,11 @@ class Store:
 
 def _ranked(conn, match, raw, after, source):
     # Raw side: chunk rows, plus short items (their item row is their full text, they have no chunks).
+    """raw=False: item rows. raw=True: the full text (chunks, and short items). raw=None: every row."""
     raw_filter = "(d.kind = 'raw' OR (d.kind = 'item' AND json_extract(d.metadata, '$.long') = 0))"
-    where = ["docs_fts MATCH ?", raw_filter if raw else "d.kind = 'item'"]
+    where = ["docs_fts MATCH ?"]
+    if raw is not None:
+        where.append(raw_filter if raw else "d.kind = 'item'")
     args = [match]
     if after:
         where.append("d.ts >= ?")

@@ -1,0 +1,23 @@
+# fly launch --copy-config --no-deploy, then see README "Deploy to Fly.io"
+app = "kb-mcp-CHANGE-ME"
+primary_region = "cdg"
+
+[build]
+
+[env]
+  KB_FILES_DIR = "/app/demo-data"
+
+[[mounts]]
+  source = "kb_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

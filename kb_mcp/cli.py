@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("serve", help="run the MCP server over HTTP")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--ingest-every", type=int, default=0, metavar="MINUTES",
+                   help="also ingest every configured source on this interval (0: never)")
     p.add_argument("--no-auth", action="store_true",
                    help="allow serving without sign-in on a non-local address (never with real data)")
 
@@ -72,14 +74,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "serve":
-        return serve(settings, store, args.host, args.port, args.no_auth)
+        return serve(settings, store, args.host, args.port, args.no_auth, args.ingest_every)
     return 2
 
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool) -> int:
+def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool, ingest_every: int = 0) -> int:
     from urllib.parse import urlparse
 
     import uvicorn
@@ -101,12 +103,30 @@ def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool)
     if auth is None:
         print(f"kb-mcp: no sign-in, http://{host}:{port}/mcp is open to anyone who can reach it", file=sys.stderr)
 
+    if ingest_every > 0:
+        start_ingest_loop(store, settings, ingest_every * 60)
+
     allowed_hosts = [urlparse(settings.base_url).netloc] if settings.base_url else None
     app = create_server(settings, store, auth=auth, middleware=middleware).http_app(
         path="/mcp", host_origin_protection=True, allowed_hosts=allowed_hosts,
     )
     uvicorn.run(app, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")
     return 0
+
+
+def start_ingest_loop(store: Store, settings: Settings, every_s: int) -> None:
+    import threading
+    import time
+
+    def loop():
+        while True:
+            try:
+                logging.getLogger("kb_mcp").info("ingest: %s", connectors.run(store, settings))
+            except Exception:  # noqa: BLE001 - keep serving; the next round retries
+                logging.getLogger("kb_mcp").exception("ingest round failed")
+            time.sleep(every_s)
+
+    threading.Thread(target=loop, name="ingest", daemon=True).start()
 
 
 if __name__ == "__main__":

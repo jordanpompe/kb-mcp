@@ -1,0 +1,10 @@
+.venv
+.git
+.env
+data
+tests
+**/__pycache__
+.pytest_cache
+*.sqlite*
+*token*.json
+*credentials*.json
