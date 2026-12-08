@@ -1,0 +1,70 @@
+from kb_mcp import connectors
+from kb_mcp.store import Store, build_match
+
+DEMO_FILES = 8
+
+
+def test_ingest_is_incremental(settings, files_dir):
+    store = Store(settings.db_path)
+    assert connectors.run(store, settings) == {"files": DEMO_FILES}
+    assert connectors.run(store, settings) == {"files": 0}
+
+    (files_dir / "meetings" / "2026-10-06-ops-weekly.md").write_text("# Changed\n\nNew roaster notes.")
+    assert connectors.run(store, settings) == {"files": 1}
+
+    (files_dir / "README.md").unlink()
+    connectors.run(store, settings)
+    assert store.status()["sources"]["files"]["items"] == DEMO_FILES - 1
+
+
+def test_search_finds_the_decision_with_a_link(store):
+    top = store.search("why did we change oat milk supplier")[0]
+    assert top["id"] == "files:decisions/2026-09-14-oat-milk-supplier.md"
+    assert top["title"].startswith("Decision: switch oat milk supplier")
+    assert top["url"].endswith("/decisions/2026-09-14-oat-milk-supplier.md")
+    assert top["date"] == "2026-09-14T00:00:00Z"
+    assert "«" in top["snippet"]
+
+
+def test_search_reaches_deep_inside_long_items(store):
+    # this sentence is far past the head that the item row keeps
+    hits = store.search("exhaust duct insurer policy")
+    assert hits[0]["id"] == "files:ops/team-handbook.md"
+
+
+def test_fetch_rebuilds_long_items_whole(store, files_dir):
+    doc = store.fetch("files:ops/team-handbook.md")
+    original = (files_dir / "ops" / "team-handbook.md").read_text()
+    assert doc["text"] == original.split("---\n", 2)[2].strip()
+    assert doc["metadata"]["chars"] > 6000
+
+
+def test_filters(store):
+    assert store.search("roaster", after="2026-11-01T00:00:00Z")
+    assert all(h["date"] >= "2026-11-01" for h in store.search("roaster", after="2026-11-01T00:00:00Z"))
+    assert store.search("roaster", source="gmail") == []
+    recent = store.recent(limit=3)
+    assert [r["date"] for r in recent] == sorted((r["date"] for r in recent), reverse=True)
+
+
+def test_odd_queries_dont_crash(store):
+    assert build_match("what is the") == '"what" OR "is" OR "the"'
+    assert store.search("") == []
+    store.search('quote " AND OR NEAR( *')
+
+
+def test_secrets_are_masked_on_the_way_in(settings, files_dir):
+    (files_dir / "leak.md").write_text("# Setup\n\napi_key=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123\n")
+    store = Store(settings.db_path)
+    connectors.run(store, settings)
+    text = store.fetch("files:leak.md")["text"]
+    assert "sk-ant" not in text and "[MASKED]" in text
+
+
+def test_unknown_id(store):
+    import pytest
+
+    with pytest.raises(KeyError):
+        store.fetch("files:nope.md")
+    with pytest.raises(KeyError):
+        store.fetch("no-colon")

@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+# your data and secrets never go in git
+.env
+data/
+*.sqlite
+*.sqlite-*
+*token*.json
+*credentials*.json
+client_secret*.json
