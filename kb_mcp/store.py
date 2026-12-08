@@ -263,13 +263,14 @@ class Store:
             return [_summary(r, snippet=_oneline(r["content"])) for r in rows]
 
     def fetch(self, doc_id: str) -> dict:
-        """The full text of one item, rebuilt from its chunks when it is long."""
-        source, source_id = split_id(doc_id)
+        """The full text of one item, rebuilt from its chunks when it is long.
+        doc_id is the id search returned; its link or bare path work too (assistants sometimes pass those)."""
         with self.connect() as conn:
             conn.execute("BEGIN")  # item row and chunks from the same snapshot
-            item = _item_row(conn, source, source_id)
+            item = _resolve(conn, doc_id.strip())
             if item is None:
-                raise KeyError(f"no document with id {doc_id!r}")
+                raise KeyError(f"no document with id {doc_id!r}: pass an id exactly as search returned it")
+            source, source_id = item["source"], item["source_id"]
             meta = json.loads(item["metadata"] or "{}")
             text = item["content"] or ""
             if meta.get("long"):
@@ -336,6 +337,23 @@ def _item_row(conn, source, source_id):
     return conn.execute(
         "SELECT * FROM docs WHERE source=? AND source_id=? AND kind='item' LIMIT 1", (source, source_id)
     ).fetchone()
+
+
+def _resolve(conn, ref: str):
+    """id "source:source_id", else the item's link (tracking query dropped), else a unique bare source_id."""
+    if ":" in ref and not ref.startswith(("http://", "https://")):
+        source, _, source_id = ref.partition(":")
+        row = _item_row(conn, source, source_id)
+        if row is not None:
+            return row
+    if ref.startswith(("http://", "https://")):
+        url = ref.split("?utm_", 1)[0].split("&utm_", 1)[0]
+        rows = conn.execute(
+            "SELECT * FROM docs WHERE kind='item' AND json_extract(metadata, '$.url') = ? LIMIT 2", (url,)
+        ).fetchall()
+        return rows[0] if len(rows) == 1 else None
+    rows = conn.execute("SELECT * FROM docs WHERE kind='item' AND source_id = ? LIMIT 2", (ref,)).fetchall()
+    return rows[0] if len(rows) == 1 else None
 
 
 def _oneline(text: str | None, width: int = 220) -> str:

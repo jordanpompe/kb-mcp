@@ -1,6 +1,8 @@
 from kb_mcp import connectors
 from kb_mcp.store import Store, build_match
 
+from .conftest import BASE_URL as BASE
+
 DEMO_FILES = 8
 
 
@@ -84,3 +86,9 @@ def test_new_base_url_refreshes_links(store, settings):
 
 def test_unknown_source_is_reported_not_raised(store, settings):
     assert connectors.run(store, settings, ["nope"])["nope"].startswith("error: unknown source")
+
+
+def test_fetch_accepts_links_and_bare_paths(store):
+    by_link = store.fetch(f"{BASE}/decisions/2026-09-14-oat-milk-supplier.md?utm_source=chatgpt.com")
+    by_path = store.fetch("decisions/2026-09-14-oat-milk-supplier.md")
+    assert by_link["id"] == by_path["id"] == "files:decisions/2026-09-14-oat-milk-supplier.md"
