@@ -142,7 +142,8 @@ def thread_item(th: dict) -> dict | None:
     if not msgs:
         return None
     subject = _headers(msgs[0]).get("subject") or "(no subject)"
-    if is_account_email(subject, " ".join(m.get("snippet", "") for m in msgs)):
+    first_body = strip_quoted(body_text(msgs[0].get("payload") or {})) or msgs[0].get("snippet", "")
+    if is_account_email(subject, " ".join(m.get("snippet", "") for m in msgs) + " " + first_body[:2000]):
         return None
     parts, people, labels, last_dt = [], [], set(), None
     for m in msgs:
@@ -156,7 +157,6 @@ def thread_item(th: dict) -> dict | None:
         cc = f"\nCc: {h['cc']}" if h.get("cc") else ""
         body = strip_quoted(body_text(m.get("payload") or {})) or m.get("snippet", "")
         parts.append(f"From: {sender}\nTo: {h.get('to', '')}{cc}\nDate: {local(dt)}\n\n{body}")
-    first_body = strip_quoted(body_text(msgs[0].get("payload") or {})) or msgs[0].get("snippet", "")
     return {
         "ts": iso(last_dt),
         "title": subject,
@@ -232,7 +232,18 @@ def ingest(store: Store, settings: Settings, svc=None) -> int:
                 else:
                     store.delete_item(conn, NAME, tid)
                 store.set_state(conn, NAME, f"thread:{tid}", th.get("historyId"))
+    # threads moved to trash or spam leave the index (the main listing excludes them, so it never sees them go)
+    gone, page = [], None
+    while True:
+        resp = svc.users().threads().list(userId="me", q=f"after:{int(since.timestamp())} {{in:trash in:spam}}",
+                                          includeSpamTrash=True, maxResults=500, pageToken=page).execute(num_retries=5)
+        gone += [t["id"] for t in resp.get("threads", [])]
+        page = resp.get("nextPageToken")
+        if not page:
+            break
     with store.connect() as conn:
+        for tid in gone:
+            store.delete_item(conn, NAME, tid)
         # threads that still failed stay on a retry list, so moving the watermark never drops them
         store.set_state(conn, NAME, "retry", json.dumps(failed))
         store.set_state(conn, NAME, "last_run", started)

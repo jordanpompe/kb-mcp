@@ -14,7 +14,12 @@ def load_dotenv(path: Path) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        env[key.strip()] = value.strip().strip('"').strip("'")
+        value = value.strip()
+        if value[:1] in ('"', "'") and value.count(value[0]) >= 2:
+            value = value[1:value.index(value[0], 1)]
+        else:
+            value = value.split(" #", 1)[0].strip()
+        env[key.strip()] = value
     return env
 
 
@@ -32,6 +37,7 @@ class Settings:
     github_client_id: str | None = None
     github_client_secret: str | None = None
     allowed_github_users: list[str] = field(default_factory=list)
+    allowed_redirect_uris: list[str] = field(default_factory=list)
     jwt_signing_key: str | None = None
     storage_encryption_key: str | None = None
     slack_token: str | None = None
@@ -74,6 +80,7 @@ class Settings:
             github_client_id=get("GITHUB_CLIENT_ID"),
             github_client_secret=get("GITHUB_CLIENT_SECRET"),
             allowed_github_users=[u.lower() for u in _split(get("KB_ALLOWED_GITHUB_USERS"))],
+            allowed_redirect_uris=_split(get("KB_ALLOWED_REDIRECT_URIS")),
             jwt_signing_key=get("KB_JWT_SIGNING_KEY"),
             storage_encryption_key=get("KB_STORAGE_ENCRYPTION_KEY"),
             slack_token=get("SLACK_USER_TOKEN"),

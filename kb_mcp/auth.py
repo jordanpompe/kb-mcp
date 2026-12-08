@@ -31,14 +31,23 @@ def new_keys() -> dict[str, str]:
     }
 
 
+# Where the Claude and ChatGPT apps (and local tools like the MCP Inspector) receive the sign-in.
+DEFAULT_REDIRECT_URIS = [
+    "https://claude.ai/*", "https://claude.com/*", "https://chatgpt.com/*",
+    "http://localhost:*", "http://127.0.0.1:*",
+]
+
+
 def allowlist_check(allowed: list[str]):
+    """Entries are GitHub numeric user ids (they survive renames: prefer them) or usernames."""
     allowed_set = {u.lower() for u in allowed}
 
     def github_user_is_allowed(ctx: AuthContext) -> bool:
         if ctx.token is None:
             return False
         login = str(ctx.token.claims.get("login") or "").lower()
-        return bool(login) and login in allowed_set
+        user_id = str(ctx.token.claims.get("sub") or "")
+        return (bool(user_id) and user_id in allowed_set) or (bool(login) and login in allowed_set)
 
     return github_user_is_allowed
 
@@ -65,6 +74,7 @@ def build_auth(settings: Settings) -> tuple[GitHubProvider | None, list]:
         client_secret=settings.github_client_secret,
         base_url=settings.base_url,
         required_scopes=["read:user"],
+        allowed_client_redirect_uris=settings.allowed_redirect_uris or DEFAULT_REDIRECT_URIS,
         jwt_signing_key=settings.jwt_signing_key,
         client_storage=FernetEncryptionWrapper(
             key_value=FileTreeStore(data_directory=storage_dir),

@@ -13,8 +13,8 @@ from kb_mcp.config import Settings
 from kb_mcp.server import create_server
 
 
-def ctx(login):
-    token = None if login is None else SimpleNamespace(claims={"login": login})
+def ctx(login, user_id="1"):
+    token = None if login is None else SimpleNamespace(claims={"login": login, "sub": user_id})
     return SimpleNamespace(token=token, component=None)
 
 
@@ -24,6 +24,12 @@ def test_allowlist_check():
     assert not check(ctx("mallory"))
     assert not check(ctx(""))
     assert not check(ctx(None))
+
+
+def test_allowlist_by_numeric_id_survives_a_rename():
+    check = allowlist_check(["583231"])
+    assert check(ctx("new-name", "583231"))
+    assert not check(ctx("old-name-squatter", "999"))
 
 
 def github_settings(tmp_path, **overrides):

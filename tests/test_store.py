@@ -68,3 +68,19 @@ def test_unknown_id(store):
         store.fetch("files:nope.md")
     with pytest.raises(KeyError):
         store.fetch("no-colon")
+
+
+def test_emptied_file_leaves_the_index(store, settings, files_dir):
+    (files_dir / "README.md").write_text("")
+    connectors.run(store, settings)
+    assert "files:README.md" not in [r["id"] for r in store.recent(limit=50)]
+
+
+def test_new_base_url_refreshes_links(store, settings):
+    settings.files_base_url = "https://example.org/notes"
+    assert connectors.run(store, settings) == {"files": DEMO_FILES}
+    assert store.fetch("files:README.md")["url"] == "https://example.org/notes/README.md"
+
+
+def test_unknown_source_is_reported_not_raised(store, settings):
+    assert connectors.run(store, settings, ["nope"])["nope"].startswith("error: unknown source")

@@ -27,7 +27,8 @@ SECRET_PATTERNS = [
 # name=value / "name": "value" where the name says it is a secret
 KV_SECRET = re.compile(
     r"""(?ix)
-    ( (?:api[_\-]?key|apikey|secret|passw(?:or)?d|passwd|\bpwd|mot\ de\ passe|token(?!s)|private[_\-]?key|access[_\-]?key)
+    ( (?:api[_\-]?key|apikey|secret|passw(?:or)?d|passwd|\bpwd|mot\ de\ passe|token(?!s)|private[_\-]?key|access[_\-]?key
+       |(?:signing|encryption|session|master|client|auth)[_\-]?key)
       [\w\-]{0,40}["']?\s{0,5}[:=]\s{0,5}["']? )
     (?!\[MASKED|os\.|process\.|getenv|env\b|self\.|None\b|null\b|true\b|false\b|\$|\{|<)
     ([^\s"'\\,;<>`)]{8,})
@@ -40,6 +41,9 @@ SAID_SECRET = re.compile(
 )
 BEARER = re.compile(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/\-]{16,}=*)")
 URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]{3,})(@)")
+BASIC = re.compile(r"(?i)\b(basic\s+)([A-Za-z0-9+/]{12,}={0,2})")
+# UPPER_SNAKE_KEY=value, as in .env files and shell exports
+ENV_KEY = re.compile(r"""\b([A-Z][A-Z0-9_]*_KEY\s*=\s*["']?)([^\s"'`]{8,})""")
 
 
 def mask_secrets(text):
@@ -51,6 +55,8 @@ def mask_secrets(text):
     text = KV_SECRET.sub(r"\1[MASKED]", text)
     text = SAID_SECRET.sub(r"\1[MASKED]", text)
     text = BEARER.sub(r"\1[MASKED]", text)
+    text = BASIC.sub(r"\1[MASKED]", text)
+    text = ENV_KEY.sub(r"\1[MASKED]", text)
     text = URL_CREDS.sub(r"\1[MASKED]\3", text)
     return text
 
@@ -63,7 +69,9 @@ SKIP_EMAIL = re.compile(
     (?:login|log[\s\-]in|sign[\s\-]in|confirmation|access)\s+(?:code|link) | magic\s+link | your\s+code\s+is |
     r[ée]initiali[sz]ation\s+(?:de\s+(?:votre\s+)?)?mot\s+de\s+passe | mot\s+de\s+passe\s+oubli[ée] |
     code\s+de\s+(?:v[ée]rification|s[ée]curit[ée]|connexion|confirmation) |
-    double\s+authentification | authentification\s+[àa]\s+deux | lien\s+de\s+connexion
+    double\s+authentification | authentification\s+[àa]\s+deux | lien\s+de\s+connexion |
+    \b\d{6,8}\b.{0,60}\b(?:sign|log)[\s\-]?in\b | \b(?:sign|log)[\s\-]?in\b.{0,60}\b\d{6,8}\b |
+    \b(?:your|votre|ton)\s+code\b.{0,20}\b\d{4,8}\b
     """
 )
 # Any subject about a password is an account email: skip it whatever the wording.

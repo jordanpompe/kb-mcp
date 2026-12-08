@@ -217,6 +217,7 @@ class Store:
         if not match:
             return []
         with self.connect() as conn:
+            conn.execute("BEGIN")  # one snapshot even if an ingest writes meanwhile
             items = _collapse(_ranked(conn, match, False, after, source))
             raw = _collapse(_ranked(conn, match, True, after, source))
             match_all = build_match(query, "AND")
@@ -265,6 +266,7 @@ class Store:
         """The full text of one item, rebuilt from its chunks when it is long."""
         source, source_id = split_id(doc_id)
         with self.connect() as conn:
+            conn.execute("BEGIN")  # item row and chunks from the same snapshot
             item = _item_row(conn, source, source_id)
             if item is None:
                 raise KeyError(f"no document with id {doc_id!r}")

@@ -117,11 +117,13 @@ def ingest(store: Store, settings: Settings) -> int:
         seen = set()
         for path, rel in _walk(root):
             seen.add(rel)
-            file_hash = hashlib.sha1(path.read_bytes()).hexdigest()
+            # the link is part of the item: a new KB_FILES_BASE_URL rewrites every file once
+            file_hash = hashlib.sha1(path.read_bytes() + (settings.files_base_url or "").encode()).hexdigest()
             if known.get(rel) == file_hash:
                 continue
             doc = read_file(path, rel, settings)
             if not doc["text"]:
+                store.delete_item(conn, NAME, rel)
                 continue
             store.put_item(conn, NAME, rel, ts=doc["ts"], title=doc["title"], text=doc["text"],
                            metadata={"url": doc["url"], "path": rel, "file_hash": file_hash})

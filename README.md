@@ -13,8 +13,9 @@ we promise the client about the delivery date?"*.
 - **Your index stays on your server.** It runs on your laptop (through a tunnel) or on your own small
   cloud machine. Only what the assistant searches for and opens goes to Claude or ChatGPT.
 - **Sign in with GitHub, allowlist of usernames.** Signed-in users who aren't on the list see no tools.
-- **Secrets are masked before indexing.** API keys, tokens and passwords are replaced with `[MASKED]`, and
-  password-reset or login-code emails are never indexed.
+- **Secrets are masked before indexing.** Common API key, token and password formats are replaced with
+  `[MASKED]`, and emails that look like password resets or login codes are skipped. Pattern matching
+  catches the usual formats, not every possible one.
 - **Search that works without embeddings.** SQLite full-text search (BM25) over whole items and over
   chunks of long ones, fused with reciprocal rank fusion, plus a small boost for recent items. No vector
   database or embedding bill, and it runs anywhere Python runs.
@@ -94,7 +95,8 @@ url: https://docs.example.com/pricing
 ### Gmail
 
 Read-only (`gmail.readonly`). One item per thread, with the quoted history under each reply stripped.
-The first run takes the last 12 months; later runs take what changed since.
+The first run takes the last 12 months; later runs take what changed since. Threads you move to trash or
+spam leave the index on the next run.
 
 1. `pip install -e '.[gmail]'`
 2. In the [Google Cloud console](https://console.cloud.google.com/): create a project, enable the
@@ -128,11 +130,15 @@ The apps need a public HTTPS URL, and kb-mcp refuses to serve a public address w
 1. Create a GitHub OAuth app at **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
    Homepage URL: your public URL. **Authorization callback URL: `<your public URL>/auth/callback`**.
 2. In `.env` (or your host's secrets) set `KB_BASE_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
-   `KB_ALLOWED_GITHUB_USERS` (your username, comma-separated for more), and the two keys printed by
-   `kb-mcp keys`.
+   `KB_ALLOWED_GITHUB_USERS`, and the two keys printed by `kb-mcp keys`.
+   `KB_ALLOWED_GITHUB_USERS` takes GitHub user ids or usernames, comma-separated. Prefer ids: a username
+   someone gives up can be registered by someone else, an id can't. Get yours with
+   `gh api users/<username> --jq .id` or `https://api.github.com/users/<username>`.
 
 The Claude and ChatGPT apps register themselves with the server, then send you to GitHub to sign in.
-kb-mcp only asks GitHub for `read:user`: it needs your username, nothing else.
+kb-mcp only asks GitHub for `read:user`: it needs your user id, nothing else. Sign-in only returns to
+`claude.ai`, `claude.com`, `chatgpt.com` and localhost (for the MCP Inspector); set
+`KB_ALLOWED_REDIRECT_URIS` to change that list.
 
 ### 2a. From your laptop, through Cloudflare Tunnel
 
@@ -150,8 +156,9 @@ domain.
 
 ### 2b. In the cloud, with Docker
 
-The image serves `/mcp` and ingests every configured source at start and every 30 minutes. Everything
-it keeps (index, sign-in data, Gmail token) is in `/data`: mount a volume there.
+The image serves `/mcp` and ingests every configured source at start and every 30 minutes, so the
+machine has to stay on (`fly.toml` keeps one running). Everything it keeps (index, sign-in data, Gmail
+token) is in `/data`: mount a volume there.
 
 **Fly.io**
 
@@ -170,7 +177,8 @@ into the volume: `fly ssh sftp shell`, then `put data/gmail_token.json /data/gma
 **Railway**
 
 New project → Deploy from GitHub repo (the Dockerfile is picked up). Add a volume mounted at `/data`, set
-the same variables as above, and generate a domain under **Settings → Networking**.
+the same variables as above, and generate a domain under **Settings → Networking**. The server listens
+on Railway's `$PORT`.
 
 ## Connect it
 

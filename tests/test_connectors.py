@@ -102,3 +102,30 @@ def test_claude_code_session_is_condensed(tmp_path):
     assert "ignore me" not in doc["text"]
     assert "TOOL Bash: plugin update labels" in doc["text"]
     assert "sk-ant" not in doc["text"]
+
+
+def test_slack_rereading_a_day_keeps_its_morning(tmp_path):
+    from datetime import datetime, timedelta
+
+    day = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    early, late = day.replace(hour=2), day.replace(hour=22)
+    history = [{"ts": f"{late.timestamp():.6f}", "user": "U1", "text": "late message"},
+               {"ts": f"{early.timestamp():.6f}", "user": "U1", "text": "early message"}]
+
+    def get(method, token, **params):
+        if method == "conversations.history":
+            oldest = float(params["oldest"])
+            return {"ok": True, "messages": [m for m in history if float(m["ts"]) >= oldest]}
+        return {"ok": True, **{"auth.test": {"url": "https://acme.slack.com/"}, "users.list": {"members": []},
+                               "conversations.list": {"channels": [{"id": "C1", "name": "ops", "is_channel": True,
+                                                                     "is_member": True}]}}.get(method, {})}
+
+    store = Store(tmp_path / "kb.sqlite")
+    settings = Settings(data_dir=tmp_path, slack_token="xoxp-test")
+    slack.ingest(store, settings, get=get)
+    with store.connect() as conn:  # next run's window starts at noon that day (minus the overlap)
+        store.set_state(conn, "slack", "last_run", (day.replace(hour=12) + timedelta(days=slack.OVERLAP_DAYS))
+                        .astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"))
+    slack.ingest(store, settings, get=get)
+    text = store.fetch(f"slack:C1:{day.date().isoformat()}")["text"]
+    assert "early message" in text and "late message" in text

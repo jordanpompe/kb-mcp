@@ -7,12 +7,11 @@ originals too.
 
 import json
 import re
-from datetime import datetime
 from pathlib import Path
 
 from ..config import Settings
 from ..safety import mask_secrets
-from ..store import Store, iso, text_hash
+from ..store import Store, iso, parse_iso, text_hash
 from ._util import local, trunc
 
 NAME = "claude-code"
@@ -68,8 +67,7 @@ def parse_session(path: Path) -> dict:
                 continue
             if t not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
                 continue
-            ts = d.get("timestamp")
-            dt = datetime.fromisoformat(ts.replace("Z", "+00:00")) if ts else None
+            dt = parse_iso(d.get("timestamp"))
             if dt:
                 first_ts = first_ts or dt
                 last_ts = dt

@@ -94,6 +94,8 @@ def ingest(store: Store, settings: Settings, get=api_get) -> int:
         last = store.get_state(conn, NAME, "last_run")
     since = (parse_iso(last) - timedelta(days=OVERLAP_DAYS)) if last \
         else datetime.now(timezone.utc) - timedelta(days=settings.slack_first_run_days)
+    # each item is a whole day: start at midnight, or a re-read day would lose its morning messages
+    since = since.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
 
     written = 0
     for ch in pages(get, "conversations.list", token, "channels", types=TYPES, exclude_archived="true"):

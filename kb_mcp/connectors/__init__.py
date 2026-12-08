@@ -35,7 +35,8 @@ def run(store: Store, settings: Settings, names: list[str] | None = None) -> dic
     results: dict[str, int | str] = {}
     for name in names or configured(settings):
         if name not in SOURCES:
-            raise ValueError(f"unknown source {name!r}; known: {', '.join(SOURCES)}")
+            results[name] = f"error: unknown source; known: {', '.join(SOURCES)}"
+            continue
         module = importlib.import_module(f".{SOURCES[name]}", __name__)
         try:
             results[name] = module.ingest(store, settings)

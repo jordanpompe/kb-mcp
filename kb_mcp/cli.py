@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 import sys
 
 from . import connectors
@@ -27,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("serve", help="run the MCP server over HTTP")
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     p.add_argument("--ingest-every", type=int, default=0, metavar="MINUTES",
                    help="also ingest every configured source on this interval (0: never)")
     p.add_argument("--no-auth", action="store_true",
