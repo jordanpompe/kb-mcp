@@ -53,6 +53,8 @@ class Settings:
     jwt_signing_key: str | None = None
     storage_encryption_key: str | None = None
     slack_token: str | None = None
+    slack_scope: str = "public"         # public | private | all (all adds DMs: personal use only)
+    slack_channels: list[str] = field(default_factory=list)   # only these channel names or ids
     gmail_exclude: str = "-in:spam -in:trash -in:chats -category:promotions -category:social"
     claude_projects_dir: Path = Path("~/.claude/projects").expanduser()
     claude_code_enabled: bool = False   # opt-in: sessions hold a lot of private context
@@ -105,6 +107,8 @@ class Settings:
             jwt_signing_key=get("KB_JWT_SIGNING_KEY"),
             storage_encryption_key=get("KB_STORAGE_ENCRYPTION_KEY"),
             slack_token=get("SLACK_USER_TOKEN"),
+            slack_scope=(get("KB_SLACK_SCOPE") or "public").lower(),
+            slack_channels=_split(get("KB_SLACK_CHANNELS")),
         )
         # Picked from a full client id + secret pair, so a stray GOOGLE_CLIENT_ID in the shell for another
         # tool doesn't turn sign-in on. Set KB_AUTH_PROVIDER to be explicit.

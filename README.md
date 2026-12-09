@@ -112,13 +112,22 @@ spam leave the index on the next run.
 
 ### Slack
 
-One item per conversation per day, thread replies under their parent: channels you're in, private
-channels, group DMs and DMs.
+One item per conversation per day, thread replies under their parent. Everyone allowed to sign in can
+search the whole index, so choose what goes in with `KB_SLACK_SCOPE`:
+
+- `public` (default): public channels the token's user is a member of.
+- `private`: also private channels that user is in.
+- `all`: also DMs and group DMs. Only for a server that you alone use.
+
+`KB_SLACK_CHANNELS` narrows it further to a comma-separated list of channel names or ids. Changing
+either setting rebuilds the Slack part of the index, so nothing out of scope stays searchable.
 
 1. Create an app at [api.slack.com/apps](https://api.slack.com/apps) ("From scratch").
-2. Under **OAuth & Permissions → User Token Scopes** add: `channels:history`, `channels:read`,
-   `groups:history`, `groups:read`, `im:history`, `im:read`, `mpim:history`, `mpim:read`, `users:read`.
+2. Under **OAuth & Permissions → User Token Scopes** add `channels:history`, `channels:read` and
+   `users:read`. For `private` also add `groups:history` and `groups:read`; for `all` also `im:history`,
+   `im:read`, `mpim:history` and `mpim:read`.
 3. Install it to your workspace and set `SLACK_USER_TOKEN` to the **User OAuth Token** (`xoxp-...`).
+   For a team, use the token of an account that is only in the channels you want searchable.
 
 ### Claude Code sessions
 

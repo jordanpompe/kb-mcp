@@ -1,4 +1,9 @@
-"""Slack messages your user token can read: channels you're in, private groups and DMs. Read-only.
+"""Slack messages your user token can read. Read-only.
+
+What gets indexed is set by KB_SLACK_SCOPE: "public" (default: public channels the token's user is in),
+"private" (plus private channels) or "all" (plus DMs and group DMs: only for a server that you alone
+use, since everyone allowed in can search the index). KB_SLACK_CHANNELS narrows it to named channels.
+Changing either setting rebuilds the Slack part of the index, so nothing out of scope is left behind.
 
 One item per conversation per day, thread replies inlined under their parent. Needs SLACK_USER_TOKEN
 (xoxp-...) from a Slack app with the read scopes listed in the README. First run: the last 180 days
@@ -21,7 +26,11 @@ from ._util import local, trunc
 
 NAME = "slack"
 API = "https://slack.com/api/"
-TYPES = "public_channel,private_channel,mpim,im"
+SCOPES = {
+    "public": "public_channel",
+    "private": "public_channel,private_channel",
+    "all": "public_channel,private_channel,mpim,im",
+}
 OVERLAP_DAYS = 2
 
 log = logging.getLogger(__name__)
@@ -86,6 +95,19 @@ def ingest(store: Store, settings: Settings, get=api_get) -> int:
     token = settings.slack_token
     if not token:
         raise RuntimeError("set SLACK_USER_TOKEN (see README)")
+    if settings.slack_scope not in SCOPES:
+        raise RuntimeError(f"KB_SLACK_SCOPE must be one of {', '.join(SCOPES)}, not {settings.slack_scope!r}")
+    wanted = {c.lower().lstrip("#") for c in settings.slack_channels}
+    scope_key = settings.slack_scope + ":" + ",".join(sorted(wanted))
+    with store.connect() as conn:
+        # before KB_SLACK_SCOPE existed every conversation type was read: treat that as "all"
+        if store.get_state(conn, NAME, "scope", "all:" if store.get_state(conn, NAME, "last_run") else scope_key) \
+                != scope_key:
+            for source_id in store.item_hashes(conn, NAME):
+                store.delete_item(conn, NAME, source_id)
+            store.set_state(conn, NAME, "last_run", None)
+            log.info("slack: scope changed to %s, rebuilding the Slack index", scope_key)
+        store.set_state(conn, NAME, "scope", scope_key)
     started = now_iso()
     base = (get("auth.test", token).get("url") or "https://slack.com/").rstrip("/")
     names = {u["id"]: (u.get("profile") or {}).get("real_name") or u.get("name") or u["id"]
@@ -98,10 +120,13 @@ def ingest(store: Store, settings: Settings, get=api_get) -> int:
     since = since.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
 
     written = 0
-    for ch in pages(get, "conversations.list", token, "channels", types=TYPES, exclude_archived="true"):
+    for ch in pages(get, "conversations.list", token, "channels", types=SCOPES[settings.slack_scope],
+                    exclude_archived="true"):
         if ch.get("is_channel") and not ch.get("is_member"):
             continue
         cid = ch["id"]
+        if wanted and cid.lower() not in wanted and (ch.get("name") or "").lower() not in wanted:
+            continue
         label = ("DM with " + names.get(ch.get("user"), "someone")) if ch.get("is_im") else "#" + (ch.get("name") or cid)
         try:
             history = list(pages(get, "conversations.history", token, "messages", channel=cid,
