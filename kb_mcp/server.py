@@ -15,6 +15,7 @@ from mcp.types import Icon, ToolAnnotations
 from pydantic import BaseModel, Field
 
 from .config import Settings
+from .connectors import SOURCES
 from .store import Store, parse_iso, iso
 
 INSTRUCTIONS = """\
@@ -28,7 +29,7 @@ log = logging.getLogger("kb_mcp")
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
-Source = Literal["files", "gmail", "slack", "claude-code"]
+Source = Literal[tuple(SOURCES)]   # every source a connector can write, gdrive included
 
 
 class SearchResult(BaseModel):

@@ -22,6 +22,17 @@ async def test_tools_are_listed_read_only_with_schemas(mcp):
     assert tools["fetch"].input_schema["required"] == ["id"]
 
 
+async def test_every_source_can_be_filtered_on(mcp):
+    from kb_mcp.connectors import SOURCES
+
+    async with Client(mcp) as client:
+        tools = {t.name: t for t in await client.list_tools()}
+    for name in ("search", "recent"):
+        schema = tools[name].input_schema["properties"]["source"]
+        allowed = next(o["enum"] for o in schema["anyOf"] if "enum" in o)
+        assert set(allowed) == set(SOURCES)
+
+
 async def test_search_then_fetch_gives_a_citable_answer(mcp):
     async with Client(mcp) as client:
         found = await client.call_tool("search", {"query": "shipping labels down carrier API"})

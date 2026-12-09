@@ -68,7 +68,7 @@ def drive():
     return FakeDrive({
         "sub": {"name": "Policies", "mimeType": FOLDER, "parents": ["ROOT"], "modifiedTime": "2026-11-01T10:00:00Z"},
         "d1": {"name": "Refund policy", "mimeType": DOC, "parents": ["ROOT"], "modifiedTime": "2026-11-02T10:00:00Z",
-               "content": b"Refunds are paid within 14 days of the request."},
+               "content": "\ufeffRefunds are paid within 14 days of the request.".encode()},
         "s1": {"name": "Price list", "mimeType": SHEET, "parents": ["sub"], "modifiedTime": "2026-11-03T10:00:00Z",
                "content": b"Item,Price\nFlat white,3.40\n"},
         "p1": {"name": "Supplier contract.pdf", "mimeType": "application/pdf", "parents": ["sub"],
@@ -95,6 +95,7 @@ def test_drive_folders_become_linked_items(tmp_path, drive):
     hit = store.search("refunds paid")[0]
     assert hit["id"] == "gdrive:d1" and hit["title"] == "Refund policy"
     assert hit["url"] == "https://docs.google.com/d/d1"
+    assert store.fetch("gdrive:d1")["text"].startswith("Refunds")   # Google's byte order mark is dropped
     assert "Flat white,3.40" in store.fetch("gdrive:s1")["text"]
     assert "[Page 1]\nDelivery every Tuesday" in store.fetch("gdrive:p1")["text"]
     assert "Badge pickup" in store.fetch("gdrive:w1")["text"]

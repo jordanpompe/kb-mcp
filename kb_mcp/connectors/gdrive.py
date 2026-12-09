@@ -101,13 +101,13 @@ def _kind(f: dict) -> str | None:
 def read(svc, f: dict, kind: str) -> str:
     if kind == "export":
         data = svc.files().export(fileId=f["id"], mimeType=EXPORTS[f["mimeType"]]).execute()
-        return (data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)).strip()
+        return (data.decode("utf-8-sig", errors="replace") if isinstance(data, bytes) else str(data)).strip("\ufeff \t\r\n")
     limit = MAX_BYTES if kind == "text" else MAX_DOCUMENT_BYTES
     if int(f.get("size") or 0) > limit:
         raise ValueError(f"over {limit // (1024 * 1024)} MB")
     data = svc.files().get_media(fileId=f["id"], supportsAllDrives=True).execute()
     if kind == "text":
-        return data.decode("utf-8", errors="replace").strip()
+        return data.decode("utf-8-sig", errors="replace").strip()
     with tempfile.TemporaryDirectory() as tmp:  # the PDF and Word readers take a file
         path = Path(tmp) / f"doc.{kind}"
         path.write_bytes(data)
