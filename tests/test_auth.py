@@ -32,6 +32,13 @@ def test_allowlist_by_numeric_id_survives_a_rename():
     assert not check(ctx("old-name-squatter", "999"))
 
 
+def test_an_all_digit_username_is_not_the_user_with_that_id():
+    # GitHub ids are public and usernames can be all digits: register "583231", still no entry
+    assert not allowlist_check(["583231"])(ctx("583231", "99999999"))
+    # and a listed username never matches someone whose id happens to be spelled the same
+    assert not allowlist_check(["alice"])(ctx("mallory", "alice"))
+
+
 def github_settings(tmp_path, **overrides):
     values = dict(data_dir=tmp_path, github_client_id="id", github_client_secret="secret",
                   base_url="https://kb.example.com", allowed_users=["alice"], auth_provider="github", **new_keys_lower())
@@ -139,6 +146,10 @@ def test_microsoft_guests_and_the_email_claim_dont_count():
     assert not check(microsoft("anna@example.com", acct=1))
     # even with a username in an allowed domain, a guest (#EXT#) stays out
     assert not check(microsoft("anna@example.com", upn="anna_example.com#EXT#@example.onmicrosoft.com"))
+    # v2 tokens often carry neither upn nor acct: a guest still has idp, its home identity provider
+    assert not check(microsoft("ceo@example.com", idp="https://sts.windows.net/ffffffff-0000-0000-0000-000000000000/"))
+    assert not check(microsoft("anna@example.com", idp="live.com"))
+    assert check(microsoft("anna@example.com", idp=f"https://sts.windows.net/{TENANT}/"))
 
 
 def test_github_ignores_emails_and_domains():

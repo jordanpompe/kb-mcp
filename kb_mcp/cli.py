@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("keys", help="print fresh KB_JWT_SIGNING_KEY and KB_STORAGE_ENCRYPTION_KEY for .env")
 
     args = parser.parse_args(argv)
+    os.umask(0o077)   # everything kb-mcp writes (index, sign-in data, tokens) is readable by its owner only
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     if args.cmd == "keys":
         from .auth import new_keys
@@ -111,6 +112,11 @@ def serve(settings: Settings, store: Store, host: str, port: int, no_auth: bool,
         return 1
     if auth is None:
         print(f"kb-mcp: no sign-in, http://{host}:{port}/mcp is open to anyone who can reach it", file=sys.stderr)
+
+    personal = [s for s in connectors.configured(settings) if s in ("gmail", "claude-code")]
+    if auth is not None and personal and (settings.allowed_domains or len(settings.allowed_users) > 1):
+        print(f"kb-mcp: warning: everyone allowed to sign in can search {' and '.join(personal)}. "
+              "Use a shared mailbox, or keep personal sources on a server only you use.", file=sys.stderr)
 
     if ingest_every > 0:
         start_ingest_loop(store, settings, ingest_every * 60)

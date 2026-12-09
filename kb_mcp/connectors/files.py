@@ -27,6 +27,7 @@ TEXT_EXTENSIONS = {".md", ".markdown", ".txt", ".rst", ".org", ".csv", ".tsv", "
                    ".html", ".htm", ".eml"}
 DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
 MAX_BYTES = 5 * 1024 * 1024
+MAX_DOCX_UNZIPPED_BYTES = 200 * 1024 * 1024
 MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 HEADING = re.compile(r"^#\s+(.+)$", re.M)
@@ -104,8 +105,13 @@ def pdf_to_text(path: Path) -> tuple[str, str]:
 
 def docx_to_text(path: Path) -> tuple[str, str]:
     """(title, text) of a Word file: paragraphs in order, then each table row as tab-separated cells."""
+    import zipfile
+
     from docx import Document
 
+    with zipfile.ZipFile(path) as zf:   # a small file can unzip to gigabytes: check before parsing
+        if sum(i.file_size for i in zf.infolist()) > MAX_DOCX_UNZIPPED_BYTES:
+            raise ValueError("unzips to more than 200 MB")
     doc = Document(str(path))
     lines, title = [], (doc.core_properties.title or "").strip()
     for p in doc.paragraphs:
@@ -147,6 +153,7 @@ def read_file(path: Path, rel: str, settings: Settings) -> dict:
 
 
 def _walk(root: Path):
+    real_root = root.resolve()
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
         # hidden files, and the ~$name.docx lock files Word leaves while a document is open
@@ -154,6 +161,8 @@ def _walk(root: Path):
             continue
         if not path.is_file():
             continue
+        if path.is_symlink() and not path.resolve().is_relative_to(real_root):
+            continue   # a link to a file outside the folder (another folder, /etc, /proc) stays out
         suffix = path.suffix.lower()
         limit = MAX_BYTES if suffix in TEXT_EXTENSIONS else MAX_DOCUMENT_BYTES if suffix in DOCUMENT_EXTENSIONS else None
         if limit is not None and path.stat().st_size <= limit:

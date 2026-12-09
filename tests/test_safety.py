@@ -11,6 +11,12 @@ from kb_mcp.safety import is_account_email, mask_secrets
     ("Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpwYXNzd29yZDEyMw"),
     ("export OPENAI_API_KEY='sk-proj-abcdefghijklmnopqrstuvwxyz123456'", "abcdefghijklmnopqrstuvwxyz123456"),
     ("signing_key: 9f8e7d6c5b4a3f2e1d0c", "9f8e7d6c5b4a3f2e1d0c"),
+    ("post to https://hooks.slack.com/services/T0000/B0000/abcdefghij0123456789", "abcdefghij0123456789"),
+    ("https://discord.com/api/webhooks/123456/abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyz"),
+    ("bot 123456789:AAabcdefghijklmnopqrstuvwxyz0123456", "AAabcdefghijklmnopqrstuvwxyz0123456"),
+    ("n8n: https://n8n.example.com/webhook/0b7c4a2e-1f3d-4e5a-9b8c-7d6e5f4a3b2c", "0b7c4a2e-1f3d-4e5a-9b8c-7d6e5f4a3b2c"),
+    ("Authorization: Token abcdef0123456789abcdef", "abcdef0123456789abcdef"),
+    ("SMARTLEAD_API=f3c9a1b2-77aa-4c1e-9d0e", "f3c9a1b2-77aa-4c1e-9d0e"),
 ])
 def test_secrets_are_masked(text, secret):
     masked = mask_secrets(text)

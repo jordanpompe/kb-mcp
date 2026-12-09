@@ -97,6 +97,24 @@ def test_unreadable_documents_are_skipped_not_fatal(settings, caplog):
     assert "skipped locked.pdf" in caplog.text and "skipped broken.docx" in caplog.text
 
 
+def test_links_out_of_the_folder_and_word_zip_bombs_stay_out(settings, tmp_path, monkeypatch, caplog):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secrets.md").write_text("# Payroll\n\nmarmalade payroll figures")
+    (settings.files_dir / "link.md").symlink_to(outside / "secrets.md")
+    (settings.files_dir / "handbook-link.md").symlink_to(settings.files_dir / "ops" / "team-handbook.md")
+    write_docx(settings.files_dir / "big.docx", "Big", ["tangerine " * 2000])
+    monkeypatch.setattr(files, "MAX_DOCX_UNZIPPED_BYTES", 5000)
+    store = Store(settings.db_path)
+    with caplog.at_level(logging.INFO, logger=files.__name__):
+        files.ingest(store, settings)
+    assert not store.search("marmalade payroll")
+    assert store.fetch("files:handbook-link.md")                  # a link inside the folder is fine
+    with pytest.raises(KeyError):
+        store.fetch("files:big.docx")
+    assert "skipped big.docx" in caplog.text
+
+
 def test_a_document_locked_later_stops_being_searchable(settings):
     pdf = settings.files_dir / "salaries.pdf"
     write_pdf(pdf, ["Salaries 2027"])

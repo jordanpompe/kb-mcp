@@ -179,7 +179,8 @@ register themselves with the server, then send you to the provider to sign in. S
    Authorization callback URL: as above.
 2. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `KB_ALLOWED_USERS`. Prefer user ids to usernames: a
    username someone gives up can be registered by someone else, an id can't. Get yours with
-   `gh api users/<username> --jq .id`. kb-mcp only asks GitHub for `read:user`. GitHub emails aren't
+   `gh api users/<username> --jq .id`. An all-digit entry only matches an id, anything else only a
+   username. kb-mcp only asks GitHub for `read:user`. GitHub emails aren't
    verified, so `KB_ALLOWED_DOMAINS` doesn't work with GitHub.
 
 **Google** (teams on Google Workspace)
@@ -270,6 +271,9 @@ releases; see
   so, but a malicious email in your inbox is still text an assistant will read: keep the sources you
   connect to ones you trust as much as your inbox.
 - Use the allowlist. Without it, sign-in is refused at start-up.
+- Everyone who can sign in can search every connected source. Keep a personal mailbox and Claude Code
+  sessions on a server only you use (kb-mcp warns at start when they meet a domain or a list of people),
+  and give a team a shared mailbox and public Slack channels instead.
 - `data/` holds the index and the Gmail token: back it up like you'd back up a mailbox, and never commit
   it (`.gitignore` already excludes it).
 

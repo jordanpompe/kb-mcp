@@ -77,11 +77,20 @@ def _identity(claims: dict, provider: str, tenant_id: str | None) -> tuple[set[s
         upn = str(claims.get("upn") or "")
         if "#ext#" in upn.lower() or claims.get("acct") == 1 or str(claims.get("acct")) == "1":
             return set(), None
+        idp = str(claims.get("idp") or "").lower()   # set when the account comes from elsewhere (guests)
+        if idp and tenant_id.lower() not in idp:
+            return set(), None
         names = clean(claims.get("oid"), claims.get("preferred_username"), upn)
         login = str(claims.get("preferred_username") or "").lower()
         return names, login.rsplit("@", 1)[1] if "@" in login else None
 
-    return clean(claims.get("sub"), claims.get("login")), None
+    # GitHub usernames can be all digits, so an id and a username never match each other: a username
+    # equal to someone's (public) numeric id must not get in as that person.
+    user_id, login = str(claims.get("sub") or "").strip(), str(claims.get("login") or "").strip().lower()
+    names = {f"id:{user_id}"} if user_id else set()
+    if login:
+        names.add(f"login:{login}")
+    return names, None
 
 
 def _looks_like_guid(value: str) -> bool:
@@ -95,7 +104,9 @@ def _looks_like_guid(value: str) -> bool:
 
 def allowlist_check(allowed_users: list[str], allowed_domains: list[str] = (), provider: str = "github",
                     tenant_id: str | None = None):
-    users = {u.lower() for u in allowed_users}
+    users = {u.strip().lower() for u in allowed_users if u.strip()}
+    if provider == "github":   # an all-digit entry is a user id, anything else a username
+        users = {f"id:{u}" if u.isdigit() else f"login:{u}" for u in users}
     domains = {d.lower().lstrip("@") for d in allowed_domains}
 
     def user_is_allowed(ctx: AuthContext) -> bool:

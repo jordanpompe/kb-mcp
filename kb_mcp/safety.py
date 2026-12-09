@@ -23,6 +23,10 @@ SECRET_PATTERNS = [
     re.compile(r"\b[A-Za-z0-9]+_sk_[A-Za-z0-9]{20,}"),  # vendor_sk_… keys (21st.dev and similar)
     re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9]{20,}"),
     re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),
+    re.compile(r"hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_\-]{20,}"),
+    re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b"),   # Telegram bot token
+    re.compile(r"/webhook(?:-test)?/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),   # n8n
 ]
 # name=value / "name": "value" where the name says it is a secret
 KV_SECRET = re.compile(
@@ -39,11 +43,11 @@ SAID_SECRET = re.compile(
     r"(?i)(\b(?:api[ _\-]?key|key|secret|passw(?:or)?d|token)\s+(?:is|was)\s*:?\s*[\"'`]?)"
     r"(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])([A-Za-z0-9_\-]{16,})"
 )
-BEARER = re.compile(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/\-]{16,}=*)")
+BEARER = re.compile(r"(?i)(\bbearer\s+|\bauthorization:\s*token\s+)([A-Za-z0-9._~+/\-]{16,}=*)")
 URL_CREDS = re.compile(r"(\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]{3,})(@)")
 BASIC = re.compile(r"(?i)\b(basic\s+)([A-Za-z0-9+/]{12,}={0,2})")
 # UPPER_SNAKE_KEY=value, as in .env files and shell exports
-ENV_KEY = re.compile(r"""\b([A-Z][A-Z0-9_]*_KEY\s*=\s*["']?)([^\s"'`]{8,})""")
+ENV_KEY = re.compile(r"""\b([A-Z][A-Z0-9_]*_(?:KEY|API)\s*=\s*["']?)([^\s"'`]{8,})""")
 
 
 def mask_secrets(text):

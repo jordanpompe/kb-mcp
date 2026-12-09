@@ -92,3 +92,10 @@ def test_fetch_accepts_links_and_bare_paths(store):
     by_link = store.fetch(f"{BASE}/decisions/2026-09-14-oat-milk-supplier.md?utm_source=chatgpt.com")
     by_path = store.fetch("decisions/2026-09-14-oat-milk-supplier.md")
     assert by_link["id"] == by_path["id"] == "files:decisions/2026-09-14-oat-milk-supplier.md"
+
+
+def test_the_index_is_private_to_its_owner(tmp_path):
+    from kb_mcp.store import Store
+
+    Store(tmp_path / "kb.sqlite")
+    assert (tmp_path / "kb.sqlite").stat().st_mode & 0o077 == 0

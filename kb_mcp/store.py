@@ -140,6 +140,7 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.touch(mode=0o600, exist_ok=True)   # the index holds mail and documents: owner only
         with self.connect() as conn:
             conn.executescript(SCHEMA)
 
