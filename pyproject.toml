@@ -12,10 +12,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gmail = [
+google = [
     "google-api-python-client>=2.100",
     "google-auth-oauthlib>=1.2",
 ]
+gmail = ["kb-mcp[google]"]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",

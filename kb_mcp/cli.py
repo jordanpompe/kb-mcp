@@ -1,4 +1,4 @@
-"""kb-mcp ingest | search | status | serve | keys | gmail-auth"""
+"""kb-mcp ingest | search | status | serve | keys | gmail-auth | gdrive-auth"""
 
 import argparse
 import json
@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="allow serving without sign-in on a non-local address (never with real data)")
 
     sub.add_parser("gmail-auth", help="sign in to Gmail once (opens a browser), read-only")
+    sub.add_parser("gdrive-auth", help="sign in to Google Drive once with your account (opens a browser), read-only")
     sub.add_parser("keys", help="print fresh KB_JWT_SIGNING_KEY and KB_STORAGE_ENCRYPTION_KEY for .env")
 
     args = parser.parse_args(argv)
@@ -54,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
 
         profile = gmail.service(settings, interactive=True).users().getProfile(userId="me").execute()
         print(f"Gmail signed in ({profile.get('threadsTotal')} threads). Token saved to {settings.gmail_token_path}")
+        return 0
+
+    if args.cmd == "gdrive-auth":
+        from .connectors import gdrive
+
+        about = gdrive.service(settings, interactive=True).about().get(fields="user(emailAddress)").execute()
+        print(f"Google Drive signed in as {about['user']['emailAddress']}. Token saved to {settings.gdrive_token_path}")
         return 0
 
     if args.cmd == "ingest":

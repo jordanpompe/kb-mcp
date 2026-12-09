@@ -52,6 +52,8 @@ class Settings:
     allowed_redirect_uris: list[str] = field(default_factory=list)
     jwt_signing_key: str | None = None
     storage_encryption_key: str | None = None
+    gdrive_folders: list[str] = field(default_factory=list)   # Drive folder ids or links
+    gdrive_service_account_file: Path | None = None             # else `kb-mcp gdrive-auth` (your account)
     slack_token: str | None = None
     slack_scope: str = "public"         # public | private | all (all adds DMs: personal use only)
     slack_channels: list[str] = field(default_factory=list)   # only these channel names or ids
@@ -64,6 +66,10 @@ class Settings:
     @property
     def gmail_token_path(self) -> Path:
         return self.data_dir / "gmail_token.json"
+
+    @property
+    def gdrive_token_path(self) -> Path:
+        return self.data_dir / "gdrive_token.json"
 
     @property
     def google_credentials_path(self) -> Path:
@@ -106,6 +112,9 @@ class Settings:
             allowed_redirect_uris=_split(get("KB_ALLOWED_REDIRECT_URIS")),
             jwt_signing_key=get("KB_JWT_SIGNING_KEY"),
             storage_encryption_key=get("KB_STORAGE_ENCRYPTION_KEY"),
+            gdrive_folders=_split(get("KB_GDRIVE_FOLDERS")),
+            gdrive_service_account_file=(Path(get("KB_GDRIVE_SERVICE_ACCOUNT_FILE")).expanduser()
+                                         if get("KB_GDRIVE_SERVICE_ACCOUNT_FILE") else None),
             slack_token=get("SLACK_USER_TOKEN"),
             slack_scope=(get("KB_SLACK_SCOPE") or "public").lower(),
             slack_channels=_split(get("KB_SLACK_CHANNELS")),

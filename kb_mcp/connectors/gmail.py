@@ -2,14 +2,13 @@
 
 Password resets, login codes and 2FA emails are never indexed. First run: the last 12 months
 (KB_GMAIL_FIRST_RUN_DAYS). Later runs: changed threads since the last run, minus a 3-day overlap.
-Sign in once with `kb-mcp gmail-auth` (needs `pip install kb-mcp[gmail]`).
+Sign in once with `kb-mcp gmail-auth` (needs `pip install kb-mcp[google]`).
 """
 
 import base64
 import html
 import json
 import logging
-import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -18,6 +17,7 @@ from html.parser import HTMLParser
 from ..config import Settings
 from ..safety import is_account_email
 from ..store import Store, iso, now_iso, parse_iso
+from . import _google
 from ._util import local, trunc
 
 NAME = "gmail"
@@ -30,40 +30,9 @@ log = logging.getLogger(__name__)
 
 
 def service(settings: Settings, interactive: bool = False):
-    try:
-        from google.auth.exceptions import RefreshError
-        from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
-        from googleapiclient.discovery import build
-    except ImportError:
-        raise RuntimeError("Gmail needs the extra packages: pip install 'kb-mcp[gmail]'") from None
-
-    token_path = settings.gmail_token_path
-    creds = Credentials.from_authorized_user_file(str(token_path), SCOPES) if token_path.exists() else None
-    if creds and creds.expired and creds.refresh_token:
-        try:
-            creds.refresh(Request())
-            _save_token(token_path, creds)
-        except RefreshError:
-            creds = None
-    if not creds or not creds.valid:
-        if not interactive:
-            raise RuntimeError("Gmail is not signed in (or the sign-in expired): run `kb-mcp gmail-auth`")
-        client_file = settings.google_credentials_path
-        if not client_file.exists():
-            raise RuntimeError(f"put your Google OAuth client file (Desktop app) at {client_file} (see README)")
-        from google_auth_oauthlib.flow import InstalledAppFlow
-
-        creds = InstalledAppFlow.from_client_secrets_file(str(client_file), SCOPES).run_local_server(port=0)
-        _save_token(token_path, creds)
-    return build("gmail", "v1", credentials=creds, cache_discovery=False)
-
-
-def _save_token(path, creds):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(creds.to_json())
+    creds = _google.user_credentials(settings.gmail_token_path, SCOPES, settings.google_credentials_path,
+                                     interactive=interactive, sign_in_command="kb-mcp gmail-auth", what="Gmail")
+    return _google.build("gmail", "v1", creds, "Gmail")
 
 
 class _HTMLText(HTMLParser):

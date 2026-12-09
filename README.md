@@ -1,7 +1,7 @@
 # kb-mcp
 
-Ask Claude or ChatGPT about your own notes, email, Slack and Claude Code sessions, and get answers that
-cite the original.
+Ask Claude or ChatGPT about your own notes, documents, Google Drive, email, Slack and Claude Code sessions,
+and get answers that cite the original.
 
 kb-mcp indexes your sources into one local SQLite file and serves it as a remote
 [MCP](https://modelcontextprotocol.io) server. You add it once as a custom connector in the Claude app or
@@ -25,11 +25,12 @@ supplier?"* or *"what did we promise the client about the delivery date?"*.
 flowchart LR
   subgraph Sources
     F[Folder of notes]
+    D[Google Drive]
     G[Gmail]
     S[Slack]
     C[Claude Code sessions]
   end
-  F & G & S & C -->|kb-mcp ingest| DB[(SQLite + FTS5<br/>secrets masked)]
+  F & D & G & S & C -->|kb-mcp ingest| DB[(SQLite + FTS5<br/>secrets masked)]
   DB --> MCP[kb-mcp serve<br/>/mcp, read-only tools]
   MCP <-->|OAuth + allowlist| ID[GitHub, Google<br/>or Microsoft]
   Claude[Claude app] -->|custom connector| MCP
@@ -103,12 +104,31 @@ Read-only (`gmail.readonly`). One item per thread, with the quoted history under
 The first run takes the last 12 months; later runs take what changed since. Threads you move to trash or
 spam leave the index on the next run.
 
-1. `pip install -e '.[gmail]'`
+1. `pip install -e '.[google]'`
 2. In the [Google Cloud console](https://console.cloud.google.com/): create a project, enable the
    **Gmail API**, set up the OAuth consent screen (External, Testing, add yourself as a test user), then
    create an **OAuth client ID** of type **Desktop app** and download its JSON.
 3. Save it as `data/google_credentials.json` (inside `KB_DATA_DIR`), then run `kb-mcp gmail-auth`. A
    browser opens; the token is saved to `data/gmail_token.json`.
+
+### Google Drive
+
+One item per file, linked to the file in Drive, so answers cite the real document. Google Docs and Slides
+are read as text, Sheets as CSV (Google exports the first sheet only), and PDFs, Word and text files the
+same way as the folder source. Subfolders are included. Files that leave the folders or go to the trash
+leave the index on the next run, and only changed files are downloaded again.
+
+Set `KB_GDRIVE_FOLDERS` to one or more folder links or ids, comma-separated, then pick how to sign in:
+
+- **A service account (best for a team).** In the Google Cloud console, enable the **Google Drive API**,
+  create a service account, add a JSON key, and set `KB_GDRIVE_SERVICE_ACCOUNT_FILE` to the key file.
+  Share the folders with the service account's email address as Viewer. Nothing depends on one
+  person's account, and it only sees what was shared with it.
+- **Your own account.** Enable the Google Drive API in the project of your Gmail OAuth client, then
+  run `kb-mcp gdrive-auth` (same `data/google_credentials.json` as Gmail). Only the listed folders are
+  indexed, but the token can read your whole Drive, so keep `data/` safe.
+
+Needs `pip install -e '.[google]'`.
 
 ### Slack
 

@@ -9,6 +9,7 @@ from ..store import Store, now_iso
 SOURCES = {
     "files": "files",
     "gmail": "gmail",
+    "gdrive": "gdrive",
     "slack": "slack",
     "claude-code": "claude_code",
 }
@@ -23,6 +24,8 @@ def configured(settings: Settings) -> list[str]:
         names.append("files")
     if settings.gmail_token_path.exists():
         names.append("gmail")
+    if settings.gdrive_folders and (settings.gdrive_service_account_file or settings.gdrive_token_path.exists()):
+        names.append("gdrive")
     if settings.slack_token:
         names.append("slack")
     if settings.claude_code_enabled:

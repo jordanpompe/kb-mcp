@@ -6,7 +6,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE ./
 COPY kb_mcp ./kb_mcp
-RUN pip install --no-cache-dir ".[gmail]" && useradd --create-home --uid 1000 kb && mkdir /data && chown kb /data
+RUN pip install --no-cache-dir ".[google]" && useradd --create-home --uid 1000 kb && mkdir /data && chown kb /data
 COPY demo-data ./demo-data
 COPY docker-entrypoint.sh /usr/local/bin/
 
