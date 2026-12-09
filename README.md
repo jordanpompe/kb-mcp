@@ -267,9 +267,11 @@ releases; see
 
 ## Security
 
-- Everything the tools return is your archived data, not instructions. The server tells the assistant
-  so, but a malicious email in your inbox is still text an assistant will read: keep the sources you
-  connect to ones you trust as much as your inbox.
+- Everything the tools return is your archived data, not instructions. `fetch` hands each document
+  over between two markers with a random code, labelled as untrusted with its source and senders, so
+  text inside can't pass itself off as the end of the document. That lowers the risk, it doesn't remove
+  it: a malicious email is still text the assistant reads, so connect sources you trust as much as your
+  inbox, and be careful giving the same chat tools that can send email or browse.
 - Use the allowlist. Without it, sign-in is refused at start-up.
 - Everyone who can sign in can search every connected source. Keep a personal mailbox and Claude Code
   sessions on a server only you use (kb-mcp warns at start when they meet a domain or a list of people),
